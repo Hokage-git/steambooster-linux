@@ -16,11 +16,13 @@ interface SteamApi {
   getStoreCountry(): Promise<string | undefined>;
   getStoreCurrency(): Promise<string | undefined>;
   getMachineId(): Promise<MachineId | undefined>;
-  getOwnedGames(options?: { includePrices?: boolean }): Promise<OwnedGamesResult>;
+  getOwnedGames(options?: { includePrices?: boolean; includeTags?: boolean }): Promise<OwnedGamesResult>;
   getInventory(options?: { apps?: AppContext[]; maxItemsPerApp?: number; includeIcons?: boolean }): Promise<InventoryResult>;
   getAccountLevel(): Promise<number | undefined>;
+  getAccountCreatedAt(): Promise<number | undefined>;
   getParentalState(): Promise<ParentalState | undefined>;
   getAvatarDataUrl(): Promise<string | null>;
+  getAvatarUrl(): Promise<string | null>;
 }
 ```
 
@@ -470,7 +472,8 @@ the same authenticated call the Steam store UI makes, ban-safe.
 - `unavailable: true` → delisted from the store.
 - `regionRestricted: true` → unavailable in the account's region.
 - Absent map entry → app not found in StoreItemCache (unexpected appid or
-  StoreItemCache unavailable).
+  StoreItemCache unavailable), or its store data had not loaded when the
+  store load hit its bound (see `getOwnedGames`, «Slow store»).
 
 ## `OwnedGame`
 
@@ -492,6 +495,11 @@ interface OwnedGame {
   readonly sizeOnDiskBytes?: number;
   /** Present only when getOwnedGames({includePrices:true}). */
   readonly price?: GamePrice;
+  /** Present only when getOwnedGames({includeTags:true}). Up to 20 store tag ids,
+   *  in StoreItem.m_rgStoreTagIDs order (by weight). [] = no tags or the app is
+   *  delisted / region-blocked; field absent = the store data failed to load.
+   *  Names: OwnedGamesResult.tagNames. */
+  readonly tags?: number[];
 }
 ```
 
@@ -510,6 +518,10 @@ interface OwnedGamesResult {
   readonly ready: boolean;
   /** Games dropped because they are borrowed via Family Sharing. */
   readonly familySharedExcluded?: number;
+  /** Present only when getOwnedGames({includeTags:true}): tag id (as string) ->
+   *  localized name, only for ids occurring in `games[].tags`. `{}` if the tag
+   *  list could not be loaded (ids in `tags` are still valid). */
+  readonly tagNames?: Record<string, string>;
 }
 ```
 
@@ -535,10 +547,28 @@ for (const g of r.games) {
 // With prices:
 const rp = await ctx.sb.steam.getOwnedGames({ includePrices: true });
 ctx.log.info('library', { count: rp.games.length, currency: rp.currency });
+
+// With store tags (ids per game + names for the ids that occur):
+const rt = await ctx.sb.steam.getOwnedGames({ includeTags: true });
+const first = rt.games[0];
+const names = (first.tags ?? []).map((id) => rt.tagNames?.[String(id)]);
 ```
 
 - **Never rejects.** Returns `{ games: [], pricesIncluded, ready: false }` on
-  relay timeout (5 s default).
+  relay timeout: 5 s by default, 20 s when `includePrices` or `includeTags` is set
+  (one batched store load over the whole library; env `SB_OWNED_GAMES_RELAY_TIMEOUT_MS`
+  overrides the 20 s).
+- **`includeTags`** adds `OwnedGame.tags` (up to 20 tag ids per game, by weight) and
+  `OwnedGamesResult.tagNames` (id -> name, only ids present in the library). Tags ride the
+  same store load as `includePrices` (one call for both). Tag names are fetched in parallel;
+  if that fails `tagNames` is `{}` and the ids stay valid. `tags: []` means no tags or a
+  delisted / region-blocked app; no `tags` field means the store data did not load.
+- **Slow store.** The store load is bounded relay-side at 14 s, tag names at 5 s, so a
+  slow `StoreItemCache` on a big library degrades the enrichment instead of hitting the
+  relay timeout: the result still comes back with `ready: true` and every game, but apps
+  whose store data had not loaded carry no `price` and no `tags` (never a guessed
+  `isFree` / `finalMinor: 0` or `tags: []`), and `tagNames` is `{}` if the names did not
+  arrive in time.
 - **Ban-safe.** `includePrices` rides `StoreItemCache.HintLoadStoreApps` —
   the client's own batched `IStoreBrowseService/GetItems`. No extra HTTP
   calls attributable to the plugin.
@@ -681,6 +711,21 @@ const level = await ctx.sb.steam.getAccountLevel(); // 42 | undefined
 
 ---
 
+## `getAccountCreatedAt(): Promise<number | undefined>`
+
+Returns the creation time of the current Steam account as unix **seconds**.
+Read relay-side over the client CM (`Player.GetPlayerLinkDetails`).
+
+```ts
+const createdAt = await ctx.sb.steam.getAccountCreatedAt(); // 1174717905 | undefined
+```
+
+- **Never rejects.** Returns `undefined` if the current `steamId` can't be
+  resolved or Steam fails to answer.
+- Gated under `Capability.Steam`.
+
+---
+
 ## `getAvatarDataUrl(): Promise<string | null>`
 
 Returns the current user's avatar as a small JPEG **data URI** (downscaled to
@@ -695,14 +740,33 @@ if (avatar) img.src = avatar;
   (`steamloopback.host/avatarcache/<steamId64>.png`) and re-encoded to a small
   JPEG via a same-origin canvas (so the canvas isn't tainted). Typical output is
   ~5–10 KB vs the raw PNG's tens of KB.
-- **Why a data URI and not a URL:** the public avatar CDN URL isn't derivable
-  client-side (the client exposes no reliable avatar hash for the local user),
-  and the loopback `avatarcache` path isn't reachable from a content browser —
-  so the bytes are packed inline.
+- **Why a data URI:** the loopback `avatarcache` path isn't reachable from a
+  content browser, so the bytes are packed inline. For a plain URL see
+  [`getAvatarUrl`](#getavatarurl-promisestring--null).
 - Animated (APNG) avatars collapse to their first frame.
 - **Never rejects.** Returns `null` if the current `steamId` can't be resolved,
   the cache file is missing, or encoding fails.
 - Gated under `Capability.Steam`.
+
+---
+
+## `getAvatarUrl(): Promise<string | null>`
+
+Returns the current user's avatar on Steam's public CDN — the 184px
+`https://avatars.fastly.steamstatic.com/<hash>_full.jpg`. Swap `_full` for
+`_medium` (64px) or drop it (32px) for smaller sizes.
+
+```ts
+const url = await ctx.sb.steam.getAvatarUrl(); // "https://avatars.fastly.steamstatic.com/…_full.jpg" | null
+```
+
+- Built relay-side (SharedJSContext) from the avatar hash the client's friends
+  store keeps for the signed-in user; no network request is made.
+- Returns `null` until the friends store has loaded (shortly after sign-in),
+  if it belongs to another account, or the hash is malformed. An account with
+  no avatar set gets Steam's default avatar.
+- Animated avatars come as their static image.
+- **Never rejects.** Gated under `Capability.Steam`.
 
 ---
 

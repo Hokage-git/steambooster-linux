@@ -1,0 +1,12 @@
+{
+  "booster-framework": {
+    "repository": "https://github.com/STEAMBALANCE/booster-framework",
+    "upstream_main_commit": "608538c1fdcb337ea4b3783e1888b889fde77c57",
+    "linux_integration_merge_commit": "ab7b88e18e6594693a4cfa46eb01fa8ac212a0b6"
+  },
+  "steambooster-plugins": {
+    "repository": "https://github.com/STEAMBALANCE/booster-plugins",
+    "upstream_main_commit": "8586280c50f191f4ce4c4f8e1ab94c1b893adb58",
+    "linux_integration_merge_commit": "936cc0e29782e314cc4458ee07d8e2f0972633d0"
+  }
+}

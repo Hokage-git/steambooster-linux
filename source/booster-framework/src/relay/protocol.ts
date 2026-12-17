@@ -188,8 +188,13 @@ export interface GetUserLanguageRequest        { kind: 'get-user-language';  req
 export interface GetUserLanguageOk             { kind: 'user-language-ok';   requestId: number; value: string | undefined; }
 export interface GetMachineIdRequest { kind: 'get-machine-id'; requestId: number; }
 export interface MachineIdOk { kind: 'machine-id-ok'; requestId: number; value: import('../api/api-types').MachineId | undefined; }
-export interface GetOwnedGamesRequest { kind: 'get-owned-games'; requestId: number; includePrices: boolean; }
+export interface GetOwnedGamesRequest { kind: 'get-owned-games'; requestId: number; includePrices: boolean; includeTags?: boolean; }
 export interface OwnedGamesOk { kind: 'owned-games-ok'; requestId: number; result: import('../api/api-types').OwnedGamesResult; }
+export interface GetFriendsRequest { kind: 'get-friends'; requestId: number; }
+export interface FriendsOk { kind: 'friends-ok'; requestId: number; result: import('../friends/types').FriendsListResult; }
+/** deadlineAt: unix ms after which Main no longer waits — a job still queued by then is skipped. */
+export interface GetFriendDataRequest { kind: 'get-friend-data'; requestId: number; steamId: string; deadlineAt: number; }
+export interface FriendDataOk { kind: 'friend-data-ok'; requestId: number; outcome: import('../friends/types').FriendDataOutcome; }
 export interface GetInventoryRequest { kind: 'get-inventory'; requestId: number; options: { apps?: import('../api/api-types').AppContext[]; maxItemsPerApp?: number; includeIcons?: boolean }; }
 export interface InventoryOk { kind: 'inventory-ok'; requestId: number; result: import('../api/api-types').InventoryResult; }
 export interface GetAccountLevelRequest { kind: 'get-account-level'; requestId: number; accountId: number | undefined; }
@@ -198,6 +203,10 @@ export interface GetParentalStateRequest { kind: 'get-parental-state'; requestId
 export interface ParentalStateOk { kind: 'parental-state-ok'; requestId: number; state: import('../api/api-types').ParentalState | undefined; }
 export interface GetAvatarRequest { kind: 'get-avatar'; requestId: number; steamId: string; }
 export interface AvatarOk { kind: 'avatar-ok'; requestId: number; dataUrl: string | undefined; }
+export interface GetAvatarUrlRequest { kind: 'get-avatar-url'; requestId: number; steamId: string; }
+export interface AvatarUrlOk { kind: 'avatar-url-ok'; requestId: number; url: string | undefined; }
+export interface GetAccountCreatedRequest { kind: 'get-account-created'; requestId: number; steamId: string; }
+export interface AccountCreatedOk { kind: 'account-created-ok'; requestId: number; createdAt: number | undefined; }
 
 // ─────────── Key activation (one-shot RPC) ───────────
 // Carries only {key} inbound and an already-decoded {outcome} | {error}
@@ -297,10 +306,14 @@ export type MainToShared =
   | WindowPostMessageRequest
   | ActivateProductKeyRequest
   | GetOwnedGamesRequest
+  | GetFriendsRequest
+  | GetFriendDataRequest
   | GetInventoryRequest
   | GetAccountLevelRequest
   | GetParentalStateRequest
-  | GetAvatarRequest;
+  | GetAvatarRequest
+  | GetAvatarUrlRequest
+  | GetAccountCreatedRequest;
 
 export type SharedToMain =
   | AttachPopupResponse
@@ -323,10 +336,14 @@ export type SharedToMain =
   | ActivateProductKeyOk
   | ActivateProductKeyError
   | OwnedGamesOk
+  | FriendsOk
+  | FriendDataOk
   | InventoryOk
   | AccountLevelOk
   | ParentalStateOk
-  | AvatarOk;
+  | AvatarOk
+  | AvatarUrlOk
+  | AccountCreatedOk;
 
 export type RelayMessage = MainToShared | SharedToMain;
 

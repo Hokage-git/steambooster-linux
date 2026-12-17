@@ -27,13 +27,22 @@ export interface SecContext {
    *  host.getRateAccountData handler can reach it without relying on the
    *  minimal window.sb facade. */
   rateAccountData?: string;
+  rateAccountIdentity?: string;
   /** Per-launch secret name for the JS keys-purchase global. When set, the
    *  main-shell bootstrap registers `window[keysPurchase]` as a non-enumerable
    *  delegate that forwards a catalogue purchase to booster-checkout over
    *  sb.bus and awaits the result, so the native host.purchaseKey handler can
    *  reach it without the minimal window.sb facade. */
   keysPurchase?: string;
-  hostAccount?: string;
+  /** Per-launch secret name for the JS friends global. When set, the main-shell
+   *  bootstrap registers `window[friendsData]` (non-enumerable) as the entry point
+   *  for the native host.getFriends / host.getFriendData handlers. */
+  friendsData?: string;
+  /** Per-launch secret name for the JS top-up-open global. When set, the
+   *  main-shell bootstrap registers `window[topupOpen]` (non-enumerable) as a
+   *  delegate that asks booster-checkout over sb.bus to open its top-up popup,
+   *  so the native host.openTopup handler can reach it. */
+  topupOpen?: string;
 }
 
 export function readAndConsumeSec(): SecContext {
@@ -64,7 +73,14 @@ export function readAndConsumeSec(): SecContext {
   const keysPurchase = typeof secObj['keysPurchase'] === 'string'
     ? secObj['keysPurchase']
     : undefined;
-  const hostAccount = typeof secObj['hostAccount'] === 'string' ? secObj['hostAccount'] : undefined;
+  const friendsData = typeof secObj['friendsData'] === 'string'
+    ? secObj['friendsData']
+    : undefined;
+  const topupOpen = typeof secObj['topupOpen'] === 'string'
+    ? secObj['topupOpen']
+    : undefined;
   delete obj['_sec'];
-  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase, hostAccount };
+  const identity = secObj['rateAccountIdentity'];
+  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase, friendsData, topupOpen,
+    ...(typeof identity === 'string' ? { rateAccountIdentity: identity } : {}) };
 }

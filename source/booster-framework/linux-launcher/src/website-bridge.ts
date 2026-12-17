@@ -10,6 +10,7 @@ export function websiteBridgeScript(binding: string, resolver: string): string {
 function installWebsiteBridge(binding: string, resolver: string): void {
   const w = globalThis as unknown as Record<string, any>;
   if (w.location.origin !== 'https://steambalance.cc' || typeof w[binding] !== 'function') return;
+  if (!['/c/3f4d', '/booster/viral'].includes(w.location.pathname.replace(/\/$/, ''))) return;
   if (w.SteamBooster?.__linuxBinding === binding) return;
   w.SteamBooster?.__dispose?.();
   const pending = new Map<
@@ -39,9 +40,7 @@ function installWebsiteBridge(binding: string, resolver: string): void {
         pending.delete(id);
         reject(
           new Error(
-            method === 'activateKey'
-              ? 'activation timeout — status unknown, do not retry'
-              : 'timeout',
+            'timeout',
           ),
         );
       }, 45000);
@@ -65,11 +64,7 @@ function installWebsiteBridge(binding: string, resolver: string): void {
   const api = {
     isSteamBooster: true,
     getSteamId: () => call('getSteamId', []),
-    activateKey: (key: string) => call('activateKey', [key]),
-    getStoreCountry: (steamId: string) => call('getStoreCountry', [steamId]),
     getRateAccountData: () => call('getRateAccountData', []),
-    purchaseKey: (itemId: number, options?: { gameName?: string }) =>
-      call('purchaseKey', [itemId, options]),
   };
   Object.defineProperties(api, {
     __linuxBinding: { value: binding },

@@ -1,8 +1,6 @@
-import { CATALOG_LINK_BRIDGE_SCRIPT } from './catalog-link-bridge.js';
 import { randomBytes } from 'node:crypto';
-import { MasterCDPSession } from './cdp-session.js';
+import type { MasterCDPSession } from './index.js';
 import { trustedWebsiteOrigin, websiteBridgeScript } from './website-bridge.js';
-import { dispatchHostRequest } from './host-dispatch.js';
 
 type Context = {
   id: number;
@@ -20,7 +18,7 @@ export class WebsiteHost {
   private unsubscribe: () => void;
   constructor(
     private session: MasterCDPSession,
-    private invoke: (delegate: string, args: unknown[]) => Promise<unknown>,
+    private invoke: (method: 'getSteamId' | 'getRateAccountData') => Promise<unknown>,
   ) {
     this.unsubscribe = session.onEvent((msg) => {
       const sid = msg.sessionId;
@@ -41,14 +39,14 @@ export class WebsiteHost {
             'Runtime.evaluate',
             {
               expression:
-                websiteBridgeScript(this.binding, this.resolver) + ';' + CATALOG_LINK_BRIDGE_SCRIPT,
+                websiteBridgeScript(this.binding, this.resolver),
               contextId: c.id,
             },
             sid,
           )
           .then((r) => {
             if ((r as any)?.exceptionDetails)
-              console.warn('[linux-host] injection failed', JSON.stringify(r));
+              console.warn('[linux-host] valuation bridge injection failed');
             else console.log('[linux-host] website attached');
           })
           .catch((e) => console.warn('[linux-host] injection', String(e)));
@@ -73,7 +71,7 @@ export class WebsiteHost {
         'Page.addScriptToEvaluateOnNewDocument',
         {
           source:
-            websiteBridgeScript(this.binding, this.resolver) + ';' + CATALOG_LINK_BRIDGE_SCRIPT,
+            websiteBridgeScript(this.binding, this.resolver),
         },
         sid,
       );
@@ -116,16 +114,23 @@ export class WebsiteHost {
       !Number.isSafeInteger(req.id) ||
       req.id < 1 ||
       context.pending.has(req.id) ||
-      context.pending.size >= 32
+      context.pending.size >= 2
     )
       return;
     context.pending.add(req.id);
     let response: unknown;
     try {
+      const location = await this.session.send('Runtime.evaluate', {
+        expression: 'location.origin + location.pathname', contextId, returnByValue: true,
+      }, sid) as { result?: { value?: string } };
+      if (this.contexts.get(key) !== context ||
+          !/^https:\/\/steambalance\.cc\/(?:c\/3f4d|booster\/viral)\/?$/.test(location.result?.value ?? '')) {
+        throw new Error('valuation page unavailable');
+      }
       response = {
         id: req.id,
         ok: true,
-        result: await dispatchHostRequest(req, this.invoke),
+        result: await this.dispatch(req.method),
       };
     } catch (e) {
       response = {
@@ -135,9 +140,13 @@ export class WebsiteHost {
       };
     }
     context.pending.delete(req.id);
-    if (this.contexts.get(key) !== context || this.session.closed) return;
+    if (this.contexts.get(key) !== context || this.session.isClosed) return;
     const expression = `globalThis[${JSON.stringify(this.resolver)}]?.(${JSON.stringify(response)})`;
     await this.session.send('Runtime.evaluate', { expression, contextId }, sid).catch(() => {});
+  }
+  private dispatch(method: unknown) {
+    if (method !== 'getSteamId' && method !== 'getRateAccountData') throw new Error('unsupported valuation method');
+    return this.invoke(method);
   }
   close() {
     this.unsubscribe();

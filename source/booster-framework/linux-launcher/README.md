@@ -1,61 +1,60 @@
-# steambooster-linux
+# SteamBooster Linux launcher
 
-Linux-лаунчер для [`@steambalance/booster-framework`](https://github.com/STEAMBALANCE/booster-framework). Заменяет `steambooster.exe` для локального использования на Linux: запускает Steam с включённым Chrome DevTools Protocol и инжектирует фреймворк в главное окно клиента.
+Linux CDP host adapter for `@steambalance/booster-framework`. It connects to
+the Steam client, injects the framework into the `SharedJSContext`, main shell,
+and eligible web pages, then loads plugin bundles supplied with `--dev-plugin`.
+The release installer starts the launcher in attach mode after launching Steam
+with CDP enabled.
 
-> ⚠️ Это MVP для личного использования. Нативные операции (`configs`, `keys`, `net`, `steam` API) пока только логируются в консоль Steam — полноценный хост-бридж ещё не реализован.
+## Build
 
-## Сборка
+Requirements: Node.js 22+ and npm.
 
 ```bash
-cd linux-launcher
-npm install
+npm ci
 npm run build
 ```
 
-Фреймворк должен быть уже собран в `../out/booster-framework.js`:
+Build the framework bundle first from the framework repository root:
 
 ```bash
-cd ..
 bun install
-bun run build.ts
+SB_PRODUCTION=1 bun run build
 ```
 
-## Запуск
+The IIFE bundle is emitted at `../out/booster-framework.js`.
+
+## Run
 
 ```bash
-node dist/index.js
+node dist/index.js --wait-for-steam --framework ../out/booster-framework.js \
+  --dev-plugin /path/to/booster-plugin.js
 ```
 
-С тестовым плагином:
+`--dev-plugin` can be repeated. The launcher reads a neighboring `.meta.json`
+file when present; its context kinds, URL patterns, and network host allow-list
+control where the bundle is injected. Without a sidecar, the plugin is treated
+as a development-only main-context plugin.
 
-```bash
-node dist/index.js -d test-plugin/plugin.js
-```
+The default CDP port is `8080`. It can be changed with `--cdp-port` or
+`SB_CDP_PORT`; `SB_STEAM_PATH` and `SB_FRAMEWORK_PATH` can override the Steam
+executable and framework bundle paths.
 
-### Опции
+## Linux-specific behavior and limits
 
-- `-s, --steam-path <path>` — путь к Steam (по умолчанию автоопределение)
-- `-p, --cdp-port <number>` — порт CDP (по умолчанию 9222)
-- `-f, --framework <path>` — путь к IIFE-бандлу фреймворка
-- `-d, --dev-plugin <path>` — dev-плагин, можно указывать несколько раз
-- `-w, --wait-for-steam` — не запускать Steam, а подключиться к уже запущенному
+- The catalog link bridge routes game links through the current Steam client
+  page rather than opening a separate browser window.
+- The launcher forwards plugin bus messages between injected contexts and
+  serves `net_fetch` only for hosts declared by that plugin's metadata.
+- Store-country reads and writes are handled by the Linux adapter. Steam user,
+  library, and navigation data are relayed through the framework's
+  `SharedJSContext` bridge.
+- Windows-native page-target discovery and tab-title override operations are
+  not available on Linux. They are non-fatal and do not block normal catalog,
+  checkout, or market flows.
+- The native bridge is polled at a bounded interval and a target's previous
+  poller is stopped when that target is reinjected.
 
-Переменные окружения: `SB_STEAM_PATH`, `SB_CDP_PORT`, `SB_FRAMEWORK_PATH`.
-
-## Как это работает
-
-1. Запускает Steam с `-cef-enable-debugging -devtools-port=<port>`.
-2. Ждёт, пока `http://127.0.0.1:<port>/json/version` станет доступен.
-3. Получает список CDP-targets и выбирает главное окно Steam.
-4. Выполняет `Runtime.evaluate` с префиксом:
-   - устанавливает `__SB_PLUGINS_MANIFEST__`;
-   - устанавливает `__sb_native` и `__sb_resolve`;
-5. Выполняет `Runtime.evaluate` с IIFE-бандлом `booster-framework.js`.
-6. Инжектирует dev-плагины отдельными `Runtime.evaluate`.
-
-## Ограничения
-
-- Нет реализации нативных хендлеров (`host.*`). UI-операции (`addHeaderButton` и т.п.) вернут промисы, которые зарезолвятся только если хост ответит через `__sb_resolve`; в текущей версии ответы не приходят.
-- Нет подписи манифеста и проверки sha256 (dev-only).
-- Нет автообновления, rollback'ов и self-update.
-- Работает только с главным окном (`ContextKind.Main`). SharedJSContext / relay не покрыты.
+This launcher is a community Linux integration, not an official Valve or
+SteamBalance release. Payment and key-activation actions remain real user
+actions; the launcher does not retry them automatically.

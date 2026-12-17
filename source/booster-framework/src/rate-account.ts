@@ -20,6 +20,8 @@ export interface RateGame {
   size_on_disk_bytes?: number;
   price: number | null;           // final (current) price, minor units — hint
   original_price: number | null;  // pre-discount price, minor units — hint
+  /** Store user tags (tagid, heaviest first). [] = no tags; absent = not loaded. */
+  tags?: number[];
 }
 export interface RateItem {
   appid: number;
@@ -51,6 +53,9 @@ export interface RatePayload {
     persona_name: string | null;
     // Small JPEG data URI (downscaled ~128px) for direct <img> display, or null.
     avatar: string | null;
+    // Public Steam CDN url (184px `…_full.jpg`), or null when the client's
+    // friends store has not loaded / older framework.
+    avatar_url: string | null;
     email: string | null;
     email_validated: boolean | null;
     steam_id: string | null;
@@ -66,6 +71,8 @@ export interface RatePayload {
     /** Steam Family View state at capture time. null = could not be determined
      *  (never true when the payload exists — a locked run rejects instead). */
     family_view_locked: boolean | null;
+    /** Account creation, unix seconds. null = unknown / not supported by this framework version. */
+    created_at: number | null;
   };
   library: {
     currency: string | null;
@@ -76,6 +83,8 @@ export interface RatePayload {
     /** Games excluded because they are borrowed from a family group. */
     family_shared_excluded: number;
     games: RateGame[];
+    /** tagid (as string) -> name, for tags occurring in this library. */
+    tag_names: Record<string, string>;
   };
   inventory: {
     partial: boolean;
@@ -112,7 +121,7 @@ export function getCollectionBudgetMs(): number {
 
 /** Race `p` against the time left on the shared deadline. Rejects with `code`
  *  when the budget is gone; the loser is abandoned, never cancelled. */
-async function withinBudget<T>(p: Promise<T>, deadline: number, code: string, what: string): Promise<T> {
+export async function withinBudget<T>(p: Promise<T>, deadline: number, code: string, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const left = Math.max(0, deadline - Date.now());
   try {
@@ -141,6 +150,7 @@ function mapGame(g: OwnedGame): RateGame {
     size_on_disk_bytes: g.sizeOnDiskBytes,
     price: g.price?.finalMinor ?? null,
     original_price: g.price?.originalMinor ?? null,
+    tags: g.tags,
   };
 }
 
@@ -199,12 +209,24 @@ export async function collectRatePayload(sb: SbApi, now: number): Promise<RatePa
       ? sb.steam.getParentalState()
       : Promise.resolve(undefined);
 
-  const [parental, email, emailValidated, country, level, owned, inv, avatar] = await withinBudget(
+  const avatarUrlP: Promise<string | null> =
+    typeof sb.steam.getAvatarUrl === 'function'
+      ? sb.steam.getAvatarUrl()
+      : Promise.resolve(null);
+
+  const createdAtP: Promise<number | undefined> =
+    typeof sb.steam.getAccountCreatedAt === 'function'
+      ? sb.steam.getAccountCreatedAt()
+      : Promise.resolve(undefined);
+
+  const [parental, email, emailValidated, country, level, owned, inv, avatar, avatarUrl, createdAt] = await withinBudget(
     Promise.all([
       parentalP,
       user.email(), user.emailValidated(), sb.steam.getStoreCountry(),
-      sb.steam.getAccountLevel(), sb.steam.getOwnedGames({ includePrices: true }), sb.steam.getInventory(),
+      sb.steam.getAccountLevel(), sb.steam.getOwnedGames({ includePrices: true, includeTags: true }), sb.steam.getInventory(),
       sb.steam.getAvatarDataUrl(),
+      avatarUrlP,
+      createdAtP,
     ]),
     deadline, RATE_ERR_COLLECTION_TIMEOUT, 'collection did not finish');
 
@@ -220,6 +242,7 @@ export async function collectRatePayload(sb: SbApi, now: number): Promise<RatePa
       username: user.accountName,
       persona_name: n(user.personaName),
       avatar: n(avatar),
+      avatar_url: n(avatarUrl),
       email: n(email),
       email_validated: n(emailValidated),
       steam_id: n(user.steamId),
@@ -231,12 +254,14 @@ export async function collectRatePayload(sb: SbApi, now: number): Promise<RatePa
       wallet_balance_formatted: n(user.balanceFormatted),
       is_limited: !!user.isLimited,
       family_view_locked: parental ? parental.locked : null,
+      created_at: n(createdAt),
     },
     library: {
       currency: n(owned.currency),
       ready: owned.ready !== false,
       family_shared_excluded: owned.familySharedExcluded ?? 0,
       games: owned.games.map(mapGame),
+      tag_names: owned.tagNames ?? {},
     },
     inventory: {
       partial: inv.partial,

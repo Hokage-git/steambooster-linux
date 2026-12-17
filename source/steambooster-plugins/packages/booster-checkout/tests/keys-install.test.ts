@@ -77,6 +77,28 @@ describe('installKeysBridge', () => {
     expect((resp!.data as any).items[0].itemId).toBe(7);
   });
 
+  // A failed lookup must not read as "no keys": the store tab (addfunds
+  // keys-client) treats an `error` as no answer and asks again later. `items: []`
+  // stays for older addfunds builds that ignore `error`.
+  test('a failed keys fetch answers with an error, not a bare empty list', async () => {
+    const bus = makeBus();
+    const netFetch = (async () => ({ ok: false, status: 502, headers: {}, json: async () => ({}), text: async () => '' })) as any;
+    installKeysBridge(makeSb(bus, { country: 'RU', netFetch }), { openPayment: async () => true, fetchImpl: paymentsFetch });
+    bus.publish('booster-addfunds.keys.request', { reqId: 'r1', appid: 108710 });
+    await new Promise((r) => setTimeout(r, 5));
+    const resp = bus.published.find((p) => p.topic === 'booster-checkout.keys.response');
+    expect(resp?.data).toEqual({ reqId: 'r1', appid: 108710, items: [], error: 'fetch-failed' });
+  });
+
+  test('an empty keys list answers without an error', async () => {
+    const bus = makeBus();
+    installKeysBridge(makeSb(bus, { country: 'RU' }), { openPayment: async () => true, fetchImpl: paymentsFetch });
+    bus.publish('booster-addfunds.keys.request', { reqId: 'r1', appid: 108710 });
+    await new Promise((r) => setTimeout(r, 5));
+    const resp = bus.published.find((p) => p.topic === 'booster-checkout.keys.response');
+    expect(resp?.data).toEqual({ reqId: 'r1', appid: 108710, items: [] });
+  });
+
   test('purchase with steam email → opens payment, ok result', async () => {
     const bus = makeBus();
     const order = { success: true, data: { redirectUrl: 'https://pay/x', uid: 'u' } };
@@ -318,5 +340,59 @@ describe('installKeysBridge', () => {
     const res = bus.published.find((p) => p.topic === 'booster-checkout.keys.external-purchase-result');
     expect((res!.data as any).ok).toBe(false);
     expect((res!.data as any).message).toBe('Регион недоступен');
+  });
+});
+
+// The store side (booster-addfunds) addresses three Steam id spaces — app, sub
+// (package) and bundle — and names the bus field after the backend query field
+// it wants. /app/ keeps the legacy `appid` shape so an older store bundle and a
+// newer main-shell still talk to each other.
+describe('installKeysBridge — keys target', () => {
+  function keysNet(capture: { url: string }) {
+    return (async (url: string) => {
+      capture.url = url;
+      return { ok: true, status: 200, headers: {}, json: async () => ({ success: true, data: { items: [] } }), text: async () => '' };
+    }) as any;
+  }
+
+  test('a sub request fetches the sub id space and echoes sub back', async () => {
+    const bus = makeBus(); const cap = { url: '' };
+    installKeysBridge(makeSb(bus, { country: 'RU', netFetch: keysNet(cap) }), { openPayment: async () => true, fetchImpl: paymentsFetch });
+    bus.publish('booster-addfunds.keys.request', { reqId: 'r-sub', sub: 1010506 });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(cap.url).toContain('sub=1010506');
+    expect(cap.url).not.toContain('appid=');
+    const resp = bus.published.find((p) => p.topic === 'booster-checkout.keys.response')!;
+    expect(resp.data as any).toMatchObject({ reqId: 'r-sub', sub: 1010506 });
+  });
+
+  test('a bundle request fetches the bundle id space and echoes bundle back', async () => {
+    const bus = makeBus(); const cap = { url: '' };
+    installKeysBridge(makeSb(bus, { country: 'RU', netFetch: keysNet(cap) }), { openPayment: async () => true, fetchImpl: paymentsFetch });
+    bus.publish('booster-addfunds.keys.request', { reqId: 'r-bun', bundle: 42206 });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(cap.url).toContain('bundle=42206');
+    expect(cap.url).not.toContain('appid=');
+    const resp = bus.published.find((p) => p.topic === 'booster-checkout.keys.response')!;
+    expect(resp.data as any).toMatchObject({ reqId: 'r-bun', bundle: 42206 });
+  });
+
+  test('an app request still fetches appid and echoes appid back', async () => {
+    const bus = makeBus(); const cap = { url: '' };
+    installKeysBridge(makeSb(bus, { country: 'RU', netFetch: keysNet(cap) }), { openPayment: async () => true, fetchImpl: paymentsFetch });
+    bus.publish('booster-addfunds.keys.request', { reqId: 'r-app', appid: 108710 });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(cap.url).toContain('appid=108710');
+    const resp = bus.published.find((p) => p.topic === 'booster-checkout.keys.response')!;
+    expect(resp.data as any).toMatchObject({ reqId: 'r-app', appid: 108710 });
+  });
+
+  test('a request naming no id space at all is ignored', async () => {
+    const bus = makeBus(); const cap = { url: '' };
+    installKeysBridge(makeSb(bus, { country: 'RU', netFetch: keysNet(cap) }), { openPayment: async () => true, fetchImpl: paymentsFetch });
+    bus.publish('booster-addfunds.keys.request', { reqId: 'r-none' });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(cap.url).toBe('');
+    expect(bus.published.some((p) => p.topic === 'booster-checkout.keys.response')).toBe(false);
   });
 });

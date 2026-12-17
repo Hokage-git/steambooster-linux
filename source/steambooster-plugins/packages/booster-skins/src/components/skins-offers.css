@@ -1,0 +1,543 @@
+/* Scoped styles for the SteamBooster offers on Steam item pages.
+ *
+ * The fallback list block (`.booster-skins-offers`) is used only when Steam's
+ * own purchase panel / listing grid cannot be found. Its rules are rooted at
+ * `#booster-skins-offers.booster-skins-offers` so they never leak onto the
+ * native-styled blocks, which share the root id but reuse Steam's markup. */
+#booster-skins-offers.booster-skins-offers {
+  box-sizing: border-box;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  color: #c7d5e0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+#booster-skins-offers.booster-skins-offers *,
+#booster-skins-offers.booster-skins-offers *::before,
+#booster-skins-offers.booster-skins-offers *::after {
+  box-sizing: border-box;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-title {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: #8f98a0;
+  font-size: 12px;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-min-price {
+  color: #8fdd6f;
+  font-weight: 600;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-rarity {
+  position: absolute;
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  background: #4b69ff;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-img {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-img img {
+  max-width: 100%;
+  max-height: 100%;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #8f98a0;
+  font-size: 12px;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-float {
+  font-variant-numeric: tabular-nums;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-phase,
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-pattern {
+  color: #c7d5e0;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-stickers {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 16px;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-sticker {
+  width: 20px;
+  height: 16px;
+  object-fit: contain;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-sticker--text {
+  width: auto;
+  height: auto;
+  max-width: 96px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #8f98a0;
+  font-size: 10px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-sticker-more {
+  color: #8f98a0;
+  font-size: 11px;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-price {
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-buy {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 3px;
+  background: linear-gradient(to bottom, #a4d007, #536904);
+  color: #d2e885;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-buy:hover {
+  background: linear-gradient(to bottom, #b6e61a, #637b08);
+  color: #fff;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-lot-buy:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-more {
+  display: block;
+  width: 100%;
+  height: 30px;
+  margin-top: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #c7d5e0;
+  font-size: 12px;
+  cursor: pointer;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-more:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+#booster-skins-offers.booster-skins-offers .booster-skins-offers-more:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Native-styled blocks (skins-native.ts): copies of Steam's own order block /
+ * listing cards. Only the SteamBooster accent is added on top. */
+#booster-skins-offers.booster-skins-native--grid {
+  display: contents;
+}
+#booster-skins-offers.booster-skins-native--orders,
+#booster-skins-offers .booster-skins-native-card {
+  outline: 1px solid rgba(52, 163, 123, 0.75);
+  outline-offset: -1px;
+}
+#booster-skins-offers .booster-skins-native-card {
+  cursor: default;
+}
+/* List view: Steam paints the row box with an absolutely positioned layer
+ * that covers the whole row wrapper (the card sits inside its padding), so an
+ * outline would end up under it. The accent is a frame drawn over the row. */
+#booster-skins-offers .booster-skins-native-unit {
+  position: relative;
+}
+#booster-skins-offers .booster-skins-native-unit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 1px solid rgba(52, 163, 123, 0.75);
+  pointer-events: none;
+}
+#booster-skins-offers .booster-skins-native-unit .booster-skins-native-card {
+  outline: none;
+}
+/* Steam sizes its two order blocks by content (~430px each), so a third one
+ * wraps to its own row. While ours is in that row, the blocks share it
+ * equally; they still wrap below ~900px. */
+:has(> #booster-skins-offers.booster-skins-native--orders) > * {
+  flex: 1 1 0;
+  min-width: 280px;
+}
+#booster-skins-offers .booster-skins-native-logo {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 6px;
+}
+#booster-skins-offers .booster-skins-native-logo svg {
+  display: block;
+  width: 15px;
+  height: 12px;
+}
+#booster-skins-offers .booster-skins-native-more {
+  grid-row: span 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 120px;
+  border-radius: 2px;
+  background: var(--color-dull-6, #23262e);
+  outline: 1px dashed rgba(52, 163, 123, 0.5);
+  outline-offset: -1px;
+}
+#booster-skins-offers .booster-skins-native-more-button {
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dcdedf;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#booster-skins-offers .booster-skins-native-more-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+#booster-skins-offers .booster-skins-native-more-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#booster-skins-offers .booster-skins-native-more-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #dcdedf;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
+#booster-skins-offers .booster-skins-native-more-logo svg {
+  display: block;
+  width: 40px;
+  height: 32px;
+}
+
+/* Our «Купить»: the same look as booster-addfunds' key buy button (brand
+ * green #34a37b, white label, SteamBalance swirl after the text). */
+#booster-skins-offers .booster-skins-native-buy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 2px;
+  background: #34a37b;
+  color: #fff;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#booster-skins-offers .booster-skins-native-buy:hover {
+  filter: brightness(1.08);
+}
+#booster-skins-offers .booster-skins-native-buy:disabled {
+  cursor: default;
+  filter: none;
+  opacity: 0.6;
+}
+#booster-skins-offers .booster-skins-native-buy--card {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 16px;
+}
+#booster-skins-offers .booster-skins-native-buy--block {
+  min-width: 150px;
+  height: 48px;
+  padding: 0 24px;
+  font-size: 16px;
+  line-height: 18px;
+}
+#booster-skins-offers .booster-skins-native-buy-icon {
+  display: inline-flex;
+  align-items: center;
+  width: 14px;
+  height: 12px;
+}
+#booster-skins-offers .booster-skins-native-buy-icon svg {
+  display: block;
+}
+
+/* «3D» preview button (opens the cs2inspects 3D viewer for the lot).
+ * Native card: bottom-right corner of the item image, inside Steam's own
+ * absolute overlay. Standalone block: next to the price. */
+#booster-skins-offers .booster-skins-3d {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  background: rgba(14, 20, 27, 0.72);
+  color: #dcdedf;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+#booster-skins-offers .booster-skins-3d:hover {
+  border-color: rgba(52, 163, 123, 0.9);
+  background: rgba(52, 163, 123, 0.85);
+  color: #fff;
+}
+#booster-skins-offers .booster-skins-3d svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+#booster-skins-offers .booster-skins-native-3d {
+  margin: 6px;
+}
+#booster-skins-offers .booster-skins-native-3d--float {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+}
+
+/* Loading state (skins-skeleton.ts): placeholders shown in our offers' slot
+ * while the lots request is in flight, plus spinners on buttons whose action
+ * is running. A shimmering bar is the only moving part. */
+#booster-skins-offers .booster-skins-shimmer {
+  display: block;
+  height: 10px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 25%,
+    rgba(255, 255, 255, 0.13) 50%,
+    rgba(255, 255, 255, 0.05) 75%
+  );
+  background-size: 200% 100%;
+  animation: booster-skins-offers-shimmer 1.2s ease-in-out infinite;
+}
+#booster-skins-offers .booster-skins-shimmer--line { width: 80%; }
+#booster-skins-offers .booster-skins-shimmer--line-short { width: 45%; }
+#booster-skins-offers .booster-skins-shimmer--price { width: 72px; height: 14px; }
+#booster-skins-offers .booster-skins-shimmer--count { width: 32px; height: 14px; }
+#booster-skins-offers .booster-skins-shimmer--button { width: 84px; height: 28px; }
+#booster-skins-offers .booster-skins-shimmer--thumb {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 3px;
+}
+#booster-skins-offers .booster-skins-shimmer--image {
+  width: 70%;
+  height: 100%;
+  min-height: 110px;
+  border-radius: 4px;
+}
+#booster-skins-offers .booster-skins-shimmer--block-button {
+  align-self: center;
+  width: 150px;
+  height: 48px;
+}
+#booster-skins-offers .booster-skins-skeleton-caption {
+  display: flex;
+  align-items: center;
+  color: #8f98a0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Grid tile: one row per Steam subgrid row (header / image / details). */
+#booster-skins-offers .booster-skins-skeleton-card {
+  outline-style: dashed;
+}
+#booster-skins-offers .booster-skins-skeleton-card-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+#booster-skins-offers .booster-skins-skeleton-card-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+}
+#booster-skins-offers .booster-skins-skeleton-card-footer {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px;
+}
+#booster-skins-offers .booster-skins-skeleton-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+/* Commodity page: the order block's frame with price rows and a button. */
+#booster-skins-offers.booster-skins-skeleton-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  outline-style: dashed;
+}
+#booster-skins-offers .booster-skins-skeleton-orders-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#booster-skins-offers .booster-skins-skeleton-orders-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* The real offers fade in over the placeholder's slot. The grid root is
+ * `display: contents`, so its cards animate instead. */
+#booster-skins-offers.booster-skins-enter:not(.booster-skins-native--grid),
+#booster-skins-offers.booster-skins-native--grid.booster-skins-enter > * {
+  animation: booster-skins-offers-in 200ms ease-out;
+}
+
+/* Spinner inside a button whose action is running (buy / show more). */
+#booster-skins-offers .booster-skins-spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: booster-skins-offers-spin 0.7s linear infinite;
+}
+#booster-skins-offers .booster-skins-lot-buy .booster-skins-spinner,
+#booster-skins-offers .booster-skins-offers-more .booster-skins-spinner,
+#booster-skins-offers .booster-skins-native-more-button .booster-skins-spinner {
+  margin-right: 6px;
+}
+#booster-skins-offers [aria-busy="true"]:disabled {
+  cursor: progress;
+}
+
+@keyframes booster-skins-offers-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@keyframes booster-skins-offers-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes booster-skins-offers-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #booster-skins-offers .booster-skins-shimmer,
+  #booster-skins-offers.booster-skins-enter,
+  #booster-skins-offers.booster-skins-enter > * {
+    animation: none;
+  }
+  #booster-skins-offers .booster-skins-spinner {
+    animation-duration: 1.6s;
+  }
+}
+
+/* Event tickets «+N 🎟» next to a lot's price and in the order table's
+ * «Билеты» column. Same green as the top-up popup's ticket count. The font
+ * is the price's: a listing card copies the price's classes onto the badge,
+ * the order table's cell and our own lot row pass theirs down. */
+#booster-skins-offers .booster-skins-tickets {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #2ee4a2;
+  white-space: nowrap;
+}
+#booster-skins-offers .booster-skins-lot-footer .booster-skins-tickets {
+  font-weight: 600;
+}
+#booster-skins-offers .booster-skins-tickets-icon {
+  display: inline-flex;
+}
+/* Cap height, not 1em: the icon matches the digits of the count instead of
+ * the whole font box (ascenders + descenders). 0.72em is the fallback. */
+#booster-skins-offers .booster-skins-tickets-icon svg {
+  display: block;
+  width: auto;
+  height: 0.72em;
+  height: 1cap;
+}

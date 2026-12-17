@@ -579,3 +579,95 @@ test('getStoreCurrency is undefined when neither balance nor mapped country', as
   expect(await api.getStoreCurrency()).toBeUndefined();
   fake.close();
 });
+
+test('getOwnedGames({includeTags}) posts includeTags and uses its own timeout', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  let seen: boolean | undefined;
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; includeTags?: boolean } | undefined;
+    if (m?.kind !== 'get-owned-games') return;
+    seen = m.includeTags;
+    fake.postMessage({ kind: 'owned-games-ok', requestId: m.requestId, result: { games: [], pricesIncluded: false, ready: true, tagNames: {} } });
+  });
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  const r = await api.getOwnedGames({ includeTags: true });
+  expect(seen).toBe(true);
+  expect(r.tagNames).toEqual({});
+  fake.close();
+});
+
+test('getOwnedGames({includeTags}) resolves the fallback after SB_OWNED_GAMES_RELAY_TIMEOUT_MS', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  process.env['SB_OWNED_GAMES_RELAY_TIMEOUT_MS'] = '50';
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  const r = await api.getOwnedGames({ includeTags: true });
+  expect(r).toEqual({ games: [], pricesIncluded: false, ready: false });
+  delete process.env['SB_OWNED_GAMES_RELAY_TIMEOUT_MS'];
+});
+
+test('getAccountCreatedAt without a steamId resolves undefined and posts nothing', async () => {
+  process.env['SB_STORE_COUNTRY_STEAMID_WAIT_MS'] = '30';
+  try {
+    delete (globalThis as Record<string, unknown>)['g_AccountID'];
+    const win = new Window();
+    // @ts-expect-error
+    globalThis.window = win;
+    const fake = new BroadcastChannel(RELAY_CHANNEL);
+    let asked = false;
+    fake.addEventListener('message', (ev: MessageEvent) => {
+      if ((ev.data as { kind?: string } | undefined)?.kind === 'get-account-created') asked = true;
+    });
+    const api = makeSteamApi(createRegistry(), fakeBridge);
+    expect(await api.getAccountCreatedAt()).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(asked).toBe(false);
+    fake.close();
+  } finally {
+    delete process.env['SB_STORE_COUNTRY_STEAMID_WAIT_MS'];
+  }
+});
+
+test('getAccountCreatedAt round-trips via the relay with the current steamId', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  let forwarded: string | undefined;
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; steamId?: string } | undefined;
+    if (m?.kind !== 'get-account-created') return;
+    forwarded = m.steamId;
+    fake.postMessage({ kind: 'account-created-ok', requestId: m.requestId, createdAt: 1174717905 });
+  });
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  fake.postMessage({ kind: 'user-snapshot', snapshot: { accountName: 'm', steamId: '76561198094346560' } });
+  await new Promise((r) => setTimeout(r, 5));
+  expect(await api.getAccountCreatedAt()).toBe(1174717905);
+  expect(forwarded).toBe('76561198094346560');
+  fake.close();
+});
+
+test('getAvatarUrl round-trips via the relay with the current steamId', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  let forwarded: string | undefined;
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; steamId?: string } | undefined;
+    if (m?.kind !== 'get-avatar-url') return;
+    forwarded = m.steamId;
+    fake.postMessage({ kind: 'avatar-url-ok', requestId: m.requestId, url: 'https://avatars.fastly.steamstatic.com/abc_full.jpg' });
+  });
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  fake.postMessage({ kind: 'user-snapshot', snapshot: { accountName: 'm', steamId: '76561198094346560' } });
+  await new Promise((r) => setTimeout(r, 5));
+  expect(await api.getAvatarUrl()).toBe('https://avatars.fastly.steamstatic.com/abc_full.jpg');
+  expect(forwarded).toBe('76561198094346560');
+  fake.close();
+});

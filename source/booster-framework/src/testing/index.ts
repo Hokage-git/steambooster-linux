@@ -137,7 +137,9 @@ export function createTestPluginContext(opts: TestPluginContextOptions = {}): {
     // undefined = state unknown, the honest default for a mock.
     getParentalState: async () => undefined,
     getAccountLevel: async () => undefined,
+    getAccountCreatedAt: async () => undefined,
     getAvatarDataUrl: async () => null,
+    getAvatarUrl: async () => null,
   };
 
   const mockBus: BusApi = {

@@ -205,7 +205,8 @@ manifest-записи плагина.
 никогда не throw; значения не логируются. Подробнее —
 [`./steam-api.md`](./steam-api.md#getmachineid-promisemachineid--undefined),
 `getOwnedGames(options?): Promise<OwnedGamesResult>` — owned-game library из
-`collectionStore`, опционально обогащённый ценами из `StoreItemCache`; ban-safe,
+`collectionStore`, опционально обогащённый ценами и тегами (`includePrices`, `includeTags`: `OwnedGame.tags`
+— id тегов, `OwnedGamesResult.tagNames` — id → имя) из `StoreItemCache`; ban-safe,
 никогда не throw; `ready: false` если collectionStore ещё не был заполнен.
 Игры, взятые по семейному доступу (Family Sharing), **исключаются** — их
 количество отдаётся в `familySharedExcluded`. Подробнее —
@@ -221,6 +222,12 @@ manifest-записи плагина.
 (`Player.GetGameBadgeLevels`), затем miniprofile-fallback; никогда не throw;
 `undefined` при недоступности. Подробнее —
 [`./steam-api.md`](./steam-api.md#getaccountlevel-promisenumber--undefined),
+`getAccountCreatedAt(): Promise<number | undefined>` — дата создания аккаунта
+Steam, unix-секунды. Добывается relay-side через CM
+(`Player.GetPlayerLinkDetails`); никогда не throw; `undefined` при
+недоступности. Подробнее —
+[`./steam-api.md`](./steam-api.md#getaccountcreatedat-promisenumber--undefined).
+
 `getParentalState(): Promise<ParentalState | undefined>` — состояние семейного
 просмотра Steam (Family View). `{everEnabled, locked}`; `locked: true` означает,
 что библиотека и инвентарь закрыты PIN-кодом и любые прочитанные из них данные
@@ -230,10 +237,15 @@ manifest-записи плагина.
 `getAvatarDataUrl(): Promise<string | null>` — аватар текущего пользователя как
 маленький JPEG data-URI (даунскейл ~128px), перекодированный relay-side из
 локального кэша аватаров; готов к прямому показу в `<img>`. `null` при
-недоступности; никогда не throw. Публичный CDN-URL аватара клиент надёжно не
-отдаёт (нет avatar-хэша), а loopback-путь недоступен из content-браузера —
+недоступности; никогда не throw. Loopback-путь недоступен из content-браузера —
 поэтому картинка пакуется в data-URI. Подробнее —
 [`./steam-api.md`](./steam-api.md#getavatardataurl-promisestring--null).
+
+`getAvatarUrl(): Promise<string | null>` — публичный CDN-URL аватара текущего
+пользователя (`…_full.jpg`, 184px), собранный из avatar-хэша в FriendStore
+клиента. `null`, пока FriendStore не загружен, или при недоступности; никогда
+не throw. Подробнее —
+[`./steam-api.md`](./steam-api.md#getavatarurl-promisestring--null).
 
 `Capability.Ui` открывает `ctx.sb.ui`: `addHeaderButton`, `attachPopup`,
 `openWindow`, `openExternalWindow`, `addMenuItem` (пункт в верхней навигации

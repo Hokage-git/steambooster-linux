@@ -1,6 +1,6 @@
 # SteamBooster Linux
 
-Unofficial community Linux build of the open-source SteamBooster framework and its required plugins. It adds the SteamBalance top-up UI, supported game purchase offers, the original catalog and account valuation flow, automatic recovery, and a desktop tray controller to the Linux Steam client.
+Unofficial community Linux build of the open-source SteamBooster framework and its current product plugins. It adds the SteamBalance top-up UI, supported game purchase offers, the original catalog, Steam Community Market skin offers, automatic recovery, and a desktop tray controller to the Linux Steam client.
 
 The ready-to-install archive is available on the GitHub Releases page. See [README_RU.md](README_RU.md) for complete installation and troubleshooting instructions.
 
@@ -25,19 +25,27 @@ Bundled SteamBalance components retain their upstream MIT terms. Their mandatory
 
 The `main` branch contains the complete Linux adaptation:
 
-- `source/booster-framework/`: upstream framework and Linux launcher/tray.
-- `source/steambooster-plugins/`: checkout, game offers and account valuation plugins.
+- `source/booster-framework/`: upstream framework 1.0.7 and Linux launcher/tray.
+- `source/steambooster-plugins/`: checkout 1.0.14, addfunds 1.0.12, skins 0.1.11 and the other upstream packages.
 - `scripts/`: portable package builder and installer.
 
 Build from the repository root with Bun 1.3.14+, Node.js 22+ and Python 3.11+:
 
 ```bash
-(cd source/booster-framework && bun install && bun run build)
-(cd source/booster-framework/linux-launcher && bun install && bun run build)
-(cd source/steambooster-plugins && bun install && bun run build)
+(cd source/booster-framework && bun install --frozen-lockfile && SB_PRODUCTION=1 bun run build)
+(cd source/booster-framework/linux-launcher && npm ci && npm run build)
+(cd source/steambooster-plugins && bun install --frozen-lockfile)
+for plugin in checkout addfunds skins rateaccount; do
+  (cd "source/steambooster-plugins/packages/booster-$plugin" && SB_PRODUCTION=1 bun run build)
+done
 python scripts/build_release.py --source-root source --output-dir docs/artifacts/release
 ```
 
-The output directory contains the installable ZIP and `SHA256SUMS`. See
+The output directory contains the installable ZIP and `SHA256SUMS`. Updates
+overlay the installed payload so existing launcher logs are preserved. For a
+manual install that must remain stopped and disabled at login, run
+`SB_SKIP_INTEGRATION=1 SB_DISABLE_AUTOSTART=1 ./install.sh`. The ZIP's
+`payload/UPSTREAM_VERSIONS.json` records the framework and bundled plugin
+versions. See
 [README_RU.md](README_RU.md) for installation. Upstream component licenses are
 retained inside their source directories; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

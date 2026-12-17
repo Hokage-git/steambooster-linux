@@ -1,4 +1,3 @@
-import { makeHostAccount } from './host-account';
 import { createRegistry } from './registry';
 import { createBridge, createTokenBridge } from './bridge';
 import { makeUiApi } from './api/ui';
@@ -22,8 +21,12 @@ import { nativeWarn } from './native-warn';
 import { reportUserBinding } from './report-user-binding';
 import { prefetchSetupId } from './prefetch-setup-id';
 import { readAndConsumeSec } from './sec';
+import { resolveSharedContext } from './context-mode';
 import { collectRatePayload } from './rate-account';
+import { makeFriendsClient } from './friends/client';
+import { dispatchFriendsCall } from './friends/host';
 import { makeExternalPurchase } from './external-purchase';
+import { makeExternalTopup } from './external-topup';
 import type { SbApi } from './api/api-types';
 
 declare const __SB_FRAMEWORK_VERSION__: string;
@@ -51,6 +54,18 @@ declare global {
 }
 
 (function bootstrap() {
+  // The injector's manifest contextKind is authoritative. The old probe
+  // relied solely on MWBM being present, but Steam can create the
+  // SharedJSContext page before MainWindowBrowserManager is defined — that
+  // misclassified the relay as a Main shell (no relay → attachPopup and
+  // cross-context bus calls timed out for the whole session). MWBM remains
+  // the fallback for legacy/direct injections without a manifest prefix.
+  const isSharedContext = resolveSharedContext(
+    readPluginsManifest()?.contextKind,
+    typeof (window as unknown as { MainWindowBrowserManager?: unknown }).MainWindowBrowserManager !==
+      'undefined',
+  );
+
   // Fresh AbortController-backed scope for THIS injection. Relay (SharedJSContext)
   // and full framework (MainShell) both use it. The OLD scope (if any) lives on
   // the OLD window.sb (MainShell) or in the OLD startRelay closure
@@ -217,10 +232,6 @@ declare global {
     get _pluginOutcomes() { return (api as unknown as { _pluginOutcomes?: unknown[] })._pluginOutcomes; },
   };
 
-  if (sec.hostAccount) {
-    Object.defineProperty(window, sec.hostAccount, {value:makeHostAccount(api.steam), configurable:true});
-  }
-
   // Register the per-launch secret keys-activate fn. The injector emits
   // _sec.keysActivate so the native host.activateKey handler can invoke
   // api.keys.activate without relying on the minimal window.sb facade.
@@ -246,6 +257,26 @@ declare global {
       writable: false,
     });
   }
+  if (sec.rateAccountIdentity) {
+    Object.defineProperty(window, sec.rateAccountIdentity, {
+      value: async () => ({ steamId: (await steam.getCurrentUserAsync(5000)).steamId ?? null }),
+      configurable: true,
+    });
+  }
+
+  // Register the per-launch secret friends entry point. The injector emits
+  // _sec.friendsData; native host.getFriends / host.getFriendData evaluate it with
+  // {op:'list'} | {op:'friend', steamId}. The friends client stays internal
+  // (not on SteamApi). Non-enumerable so it doesn't appear in Object.keys(window).
+  if (sec.friendsData) {
+    const friends = makeFriendsClient(sec.relaySecret, registry);
+    Object.defineProperty(window, sec.friendsData, {
+      value: (req: unknown) => dispatchFriendsCall({ steam, friends }, req),
+      enumerable: false,
+      configurable: true,
+      writable: false,
+    });
+  }
 
   // Register the per-launch secret keys-purchase fn. The injector emits
   // _sec.keysPurchase so the native host.purchaseKey handler can forward a
@@ -262,12 +293,19 @@ declare global {
     });
   }
 
-  // Retire protected delegates with their injection, including hot updates.
-  scope.signal.addEventListener('abort', () => {
-    for (const name of [sec.hostAccount, sec.keysActivate, sec.rateAccountData, sec.keysPurchase]) {
-      if (name) delete (window as unknown as Record<string, unknown>)[name];
-    }
-  }, { once: true });
+  // Register the per-launch secret top-up-open fn. The injector emits
+  // _sec.topupOpen so the native host.openTopup handler (steambalance.cc →
+  // window.SteamBooster.openTopup) can ask booster-checkout to open its
+  // top-up popup over sb.bus. Non-enumerable, same as keysPurchase.
+  if (sec.topupOpen) {
+    const externalTopup = makeExternalTopup(api);
+    Object.defineProperty(window, sec.topupOpen, {
+      value: (amount?: unknown) => externalTopup(amount),
+      enumerable: false,
+      configurable: true,
+      writable: false,
+    });
+  }
 
   // Global error / unhandled-rejection forwarders. Routed through scope.listen
   // so they auto-detach on rollbackAll — without that, the OLD injection's

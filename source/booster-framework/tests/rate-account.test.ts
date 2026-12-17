@@ -11,7 +11,9 @@ function fakeSb(over: any = {}): any {
     getCurrentUserAsync: async () => user,
     getStoreCountry: async () => 'RU',
     getAccountLevel: async () => 42,
+    getAccountCreatedAt: async () => 1447027200,
     getAvatarDataUrl: async () => 'data:image/jpeg;base64,QUJD',
+    getAvatarUrl: async () => 'https://avatars.fastly.steamstatic.com/abc_full.jpg',
     getOwnedGames: async () => ({ games: [{ appid: 730, name: 'CS2', appType: 1, playtimeForeverMinutes: 10, purchasedAt: 1500, price: { isFree: false, finalMinor: 24900, originalMinor: 99900, discountPct: 75 } }], pricesIncluded: true, currency: 'KZT', ready: true }),
     getInventory: async () => ({ items: [{ appid: 730, contextid: '2', assetid: '1', classid: '1', instanceid: '0', amount: 1, marketHashName: 'AK', marketName: 'AK-47', marketFeeApp: 730, marketable: true, tradable: true }], perApp: [{ appid: 730, contextid: '2', fetched: 1, ok: true }], partial: false }),
     ...over.steam,
@@ -26,6 +28,7 @@ describe('collectRatePayload', () => {
     expect(p.account.username).toBe('login');
     expect(p.account.persona_name).toBe('Matrix');
     expect(p.account.avatar).toBe('data:image/jpeg;base64,QUJD');
+    expect(p.account.avatar_url).toBe('https://avatars.fastly.steamstatic.com/abc_full.jpg');
     expect(p.account.email).toBe('a@b.co');
     expect(p.account.email_validated).toBe(true);
     expect(p.account.steam_id).toBe('765611980');
@@ -90,11 +93,13 @@ describe('collectRatePayload', () => {
     sb.steam.getStoreCountry = async () => undefined;
     sb.steam.getAccountLevel = async () => undefined;
     sb.steam.getAvatarDataUrl = async () => null;
+    sb.steam.getAvatarUrl = async () => null;
     sb.steam.getOwnedGames = async () => ({ games: [], pricesIncluded: true, ready: false });
     sb.steam.getInventory = async () => ({ items: [], perApp: [], partial: true });
     const p = await collectRatePayload(sb, 1);
     expect(p.account.email).toBeNull();
     expect(p.account.avatar).toBeNull();
+    expect(p.account.avatar_url).toBeNull();
     expect(p.account.level).toBeNull();
     expect(p.library.games).toEqual([]);
     expect(p.inventory.partial).toBe(true);
@@ -235,5 +240,51 @@ describe('user wait does not leak listeners', () => {
     } finally {
       delete process.env['SB_RATE_BUDGET_MS'];
     }
+  });
+});
+
+describe('created_at, tags and tag_names', () => {
+  it('maps created_at', async () => {
+    const p = await collectRatePayload(fakeSb(), 1);
+    expect(p.account.created_at).toBe(1447027200);
+  });
+
+  it('created_at is null when unknown', async () => {
+    const sb = fakeSb({ steam: { getAccountCreatedAt: async () => undefined } });
+    const p = await collectRatePayload(sb, 1);
+    expect(p.account.created_at).toBeNull();
+  });
+
+  it('created_at is null when the method is missing', async () => {
+    const sb = fakeSb();
+    delete sb.steam.getAccountCreatedAt;
+    const p = await collectRatePayload(sb, 1);
+    expect(p.account.created_at).toBeNull();
+  });
+
+  it('requests tags and maps tags + tag_names', async () => {
+    let seen: any;
+    const sb = fakeSb({ steam: { getOwnedGames: async (o: any) => {
+      seen = o;
+      return { games: [{ appid: 730, name: 'CS2', appType: 1, playtimeForeverMinutes: 10, tags: [19] }], pricesIncluded: true, currency: 'KZT', ready: true, tagNames: { '19': 'Action' } };
+    } } });
+    const p = await collectRatePayload(sb, 1);
+    expect(seen.includeTags).toBe(true);
+    expect(seen.includePrices).toBe(true);
+    expect(p.library.games[0].tags).toEqual([19]);
+    expect(p.library.tag_names).toEqual({ '19': 'Action' });
+  });
+
+  it('game without tags has no tags field; tag_names defaults to {}', async () => {
+    const p: any = await collectRatePayload(fakeSb(), 1);
+    expect(p.library.games[0].tags).toBeUndefined();
+    expect(p.library.tag_names).toEqual({});
+  });
+
+  it('delisted game keeps tags: [] and price null', async () => {
+    const sb = fakeSb({ steam: { getOwnedGames: async () => ({ games: [{ appid: 5, name: 'Gone', appType: 1, playtimeForeverMinutes: 0, tags: [] }], pricesIncluded: true, ready: true }) } });
+    const p = await collectRatePayload(sb, 1);
+    expect(p.library.games[0].tags).toEqual([]);
+    expect(p.library.games[0].price).toBeNull();
   });
 });

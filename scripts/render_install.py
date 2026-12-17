@@ -59,6 +59,11 @@ def validate_dependencies() -> dict[str, str]:
     curl = command_path("curl")
     systemctl = command_path("systemctl")
     steam = command_path("steam", ("/usr/bin/steam", "/usr/games/steam"))
+    # On a desktop installation the Jupiter wrapper forces -steamdeck.
+    # Keep the normal launcher on distributions without that wrapper.
+    desktop_steam = Path("/usr/lib/steam/steam")
+    if steam and Path(steam).resolve().name == "steam-jupiter" and desktop_steam.is_file() and os.access(desktop_steam, os.X_OK):
+        steam = str(desktop_steam)
     missing = [name for name, value in (("node", node), ("curl", curl), ("systemctl", systemctl), ("steam", steam)) if not value]
     if node:
         version = run([node, "--version"]).stdout.strip().lstrip("v").split(".", 1)[0]
@@ -82,13 +87,14 @@ def render_launcher(layout: Layout, tools: dict[str, str]) -> str:
     framework = source / "booster-framework" / "out" / "booster-framework.js"
     checkout = source / "steambooster-plugins" / "packages" / "booster-checkout" / "out" / "booster-checkout.js"
     addfunds = source / "steambooster-plugins" / "packages" / "booster-addfunds" / "out" / "booster-addfunds.js"
+    skins = source / "steambooster-plugins" / "packages" / "booster-skins" / "out" / "booster-skins.js"
     rateaccount = source / "steambooster-plugins" / "packages" / "booster-rateaccount" / "out" / "booster-rateaccount.js"
     return f"""#!/usr/bin/env bash
 set -euo pipefail
 CDP_PORT="${{SB_CDP_PORT:-8080}}"
 until {shlex.quote(tools['curl'])} -fsS "http://127.0.0.1:${{CDP_PORT}}/json/version" >/dev/null 2>&1; do sleep 2; done
 cd {shlex.quote(str(launcher))}
-exec {shlex.quote(tools['node'])} dist/index.js -w -p "$CDP_PORT" -f {shlex.quote(str(framework))} -d {shlex.quote(str(checkout))} -d {shlex.quote(str(addfunds))} -d {shlex.quote(str(rateaccount))}
+exec {shlex.quote(tools['node'])} dist/index.js -w -p "$CDP_PORT" -f {shlex.quote(str(framework))} -d {shlex.quote(str(checkout))} -d {shlex.quote(str(addfunds))} -d {shlex.quote(str(skins))} -d {shlex.quote(str(rateaccount))}
 """
 
 
@@ -146,27 +152,28 @@ StartupNotify=false
 """
 
 
-def render_tray_autostart(layout: Layout) -> str:
+def render_tray_autostart(layout: Layout, *, disabled: bool = False) -> str:
     tray = layout.install_root / "source" / "booster-framework" / "linux-tray" / "run-tray.py"
+    startup = "Hidden=true\nX-GNOME-Autostart-enabled=false" if disabled else "X-GNOME-Autostart-enabled=true\nX-KDE-autostart-after=panel"
     return f"""[Desktop Entry]
 Type=Application
 Name=SteamBooster Tray
 Exec=\"{sys.executable}\" \"{tray}\"
 Icon=steam
 Terminal=false
-X-GNOME-Autostart-enabled=true
-X-KDE-autostart-after=panel
+{startup}
 """
 
 
-def render_steam_autostart(layout: Layout) -> str:
+def render_steam_autostart(layout: Layout, *, disabled: bool = False) -> str:
+    startup = "Hidden=true\nX-GNOME-Autostart-enabled=false" if disabled else "X-GNOME-Autostart-enabled=true"
     return f"""[Desktop Entry]
 Type=Application
 Name=SteamBooster Steam bootstrap
 Exec=\"{layout.bin_home / 'steambooster-steam'}\"
 Icon=steam
 Terminal=false
-X-GNOME-Autostart-enabled=true
+{startup}
 """
 
 
@@ -182,9 +189,7 @@ def install(bundle_root: Path) -> None:
     if not payload.is_dir():
         raise RuntimeError(f"Не найден payload: {payload}")
 
-    if layout.install_root.exists():
-        shutil.rmtree(layout.install_root)
-    shutil.copytree(payload, layout.install_root)
+    shutil.copytree(payload, layout.install_root, dirs_exist_ok=True)
     (layout.install_root / "docs" / "artifacts" / "logs").mkdir(parents=True, exist_ok=True)
 
     layout.bin_home.mkdir(parents=True, exist_ok=True)
@@ -203,8 +208,15 @@ def install(bundle_root: Path) -> None:
     )
 
     write_text(layout.config_home / "systemd" / "user" / SERVICE, render_service(layout))
-    write_text(layout.config_home / "autostart" / "steambooster-tray.desktop", render_tray_autostart(layout))
-    write_text(layout.config_home / "autostart" / "steambooster-steam.desktop", render_steam_autostart(layout))
+    autostart_disabled = os.environ.get("SB_DISABLE_AUTOSTART") == "1"
+    write_text(
+        layout.config_home / "autostart" / "steambooster-tray.desktop",
+        render_tray_autostart(layout, disabled=autostart_disabled),
+    )
+    write_text(
+        layout.config_home / "autostart" / "steambooster-steam.desktop",
+        render_steam_autostart(layout, disabled=autostart_disabled),
+    )
     write_text(layout.data_home / "applications" / "steambooster.desktop", render_desktop(layout))
 
     if integration_enabled():

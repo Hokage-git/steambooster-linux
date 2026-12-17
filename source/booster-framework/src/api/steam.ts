@@ -2,6 +2,7 @@ import type { SteamApi, SteamUser, MachineId, OwnedGamesResult, AppContext, Inve
 import type { Registry } from '../registry';
 import type { Bridge } from '../bridge';
 import { createRelayChannel } from '../relay/channel';
+import { makeRelayCall } from '../relay/call';
 import { deriveCurrency, parseBalanceNumber } from '../steam-internals/currency-map';
 import { currencyForStoreCountry } from '../steam-internals/country-to-currency';
 import { readCurrentSteamId64FromStoreGlobal, steamId64ToAccountId } from '../steam-internals/steam-id';
@@ -33,6 +34,15 @@ export function getInventoryTimeoutMs(): number {
   if (typeof process === 'undefined') return 25000;
   const env = Number(process.env['SB_INVENTORY_RELAY_TIMEOUT_MS']);
   return Number.isFinite(env) && env > 0 ? env : 25000;
+}
+
+/** getOwnedGames with includePrices/includeTags waits on StoreItemCache (one batched
+ *  GetItems over the whole library) plus the tag-name list, which blows the shared
+ *  5s budget on big libraries. Applies only to those options; plain calls keep 5s. */
+export function getOwnedGamesTimeoutMs(): number {
+  if (typeof process === 'undefined') return 20000;
+  const env = Number(process.env['SB_OWNED_GAMES_RELAY_TIMEOUT_MS']);
+  return Number.isFinite(env) && env > 0 ? env : 20000;
 }
 
 // Bounded wait for the first user-snapshot when resolving steamId for
@@ -135,25 +145,11 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
   // getter responses can't be misrouted to the openUrl pending map. Declared
   // inside the closure so each makeSteamApi() instance has its own counter,
   // not shared across instances.
-  let userExtraNextRequestId = 200_000;
+  const relayCall = makeRelayCall(ch, 200_000);
 
-  // Generic relay round-trip: post {kind:reqKind, requestId, ...payload}, await a
-  // {kind:okKind, requestId} reply, resolve pick(reply) or `fallback` on timeout.
-  // Uses the userExtraNextRequestId id-space + a fresh self-removing listener
-  // (NOT the openUrl `pending` map). Never rejects.
+  // Generic relay round-trip (see relay/call.ts); the default timeout is resolved per call.
   function callRelay<T>(reqKind: string, payload: object, okKind: string, pick: (m: any) => T, fallback: T, timeoutMs?: number): Promise<T> {
-    return new Promise<T>((resolve) => {
-      const requestId = userExtraNextRequestId++;
-      const timer = setTimeout(() => { off(); resolve(fallback); }, timeoutMs ?? getUserExtraTimeoutMs());
-      const off = ch.onMessage((data) => {
-        const m = data as { kind?: string; requestId?: number } | undefined;
-        if (m?.kind !== okKind || m?.requestId !== requestId) return;
-        clearTimeout(timer);
-        off();
-        resolve(pick(m));
-      });
-      ch.post({ kind: reqKind, requestId, ...payload });
-    });
+    return relayCall(reqKind, payload, okKind, pick, fallback, timeoutMs ?? getUserExtraTimeoutMs());
   }
 
   function callRelayGetAccountSettings(): Promise<{ email?: string; emailValidated?: boolean }> {
@@ -432,10 +428,13 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
       return callRelayGetMachineId();
     },
 
-    getOwnedGames(options?: { includePrices?: boolean }): Promise<OwnedGamesResult> {
-      return callRelay('get-owned-games', { includePrices: !!options?.includePrices },
+    getOwnedGames(options?: { includePrices?: boolean; includeTags?: boolean }): Promise<OwnedGamesResult> {
+      const includePrices = !!options?.includePrices;
+      const includeTags = !!options?.includeTags;
+      return callRelay('get-owned-games', { includePrices, includeTags },
         'owned-games-ok', (m) => m.result as OwnedGamesResult,
-        { games: [], pricesIncluded: !!options?.includePrices, ready: false });
+        { games: [], pricesIncluded: includePrices, ready: false },
+        includePrices || includeTags ? getOwnedGamesTimeoutMs() : undefined);
     },
 
     getInventory(options?: { apps?: AppContext[]; maxItemsPerApp?: number; includeIcons?: boolean }): Promise<InventoryResult> {
@@ -460,6 +459,13 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
         (m) => m.level as number | undefined, undefined);
     },
 
+    async getAccountCreatedAt(): Promise<number | undefined> {
+      const steamId = await resolveCurrentSteamId();
+      if (!steamId) return undefined;
+      return callRelay('get-account-created', { steamId }, 'account-created-ok',
+        (m) => (typeof m.createdAt === 'number' ? m.createdAt : undefined), undefined);
+    },
+
     getParentalState(): Promise<ParentalState | undefined> {
       return callRelay('get-parental-state', {}, 'parental-state-ok',
         (m) => m.state as ParentalState | undefined, undefined);
@@ -470,6 +476,13 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
       if (!steamId) return null;
       return callRelay('get-avatar', { steamId }, 'avatar-ok',
         (m) => (typeof m.dataUrl === 'string' ? m.dataUrl : null), null);
+    },
+
+    async getAvatarUrl(): Promise<string | null> {
+      const steamId = await resolveCurrentSteamId();
+      if (!steamId) return null;
+      return callRelay('get-avatar-url', { steamId }, 'avatar-url-ok',
+        (m) => (typeof m.url === 'string' ? m.url : null), null);
     },
   };
 }

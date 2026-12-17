@@ -19,22 +19,32 @@ import {
   handleGetUserCountry,
   handleGetUserLanguage,
 } from './user-data';
-import { createChromelessPopup } from './popup-factory';
+import {
+  createChromelessPopup,
+  POPUP_TEMPLATE_WAIT_MS,
+  waitForPopupTemplate,
+} from './popup-factory';
 import { destroyPopup } from './popup-lifecycle';
 import { createMenuItemsManager } from './menu-items';
 import type { SteamPopupParams } from './popup-types';
 import { makeWindowHandlers, type WindowTracking } from './window-handlers';
-import { setupExternalWindowRelay, teardownExternalWindowRelay } from './external-window';
+import {
+  setExternalWindowMwbmStore,
+  setupExternalWindowRelay,
+  teardownExternalWindowRelay,
+} from './external-window';
 import { createBridge, createTokenBridge } from '../bridge';
 import type { SecContext } from '../sec';
 import { createRelayChannel, isTagged, type RelayPoster } from './channel';
 import { handleActivateProductKey } from './key-activation';
 import { handleGetMachineId } from './machine-id';
 import { handleGetOwnedGames } from './owned-games';
+import { handleGetFriends, handleGetFriendData } from '../friends/relay';
 import { handleGetInventory } from './inventory';
 import { handleGetAccountLevel } from './account-level';
+import { handleGetAccountCreated } from './account-created';
 import { handleGetParentalState } from './parental';
-import { handleGetAvatar } from './avatar';
+import { handleGetAvatar, handleGetAvatarUrl } from './avatar';
 import { installTabMemoryGuard, uninstallTabMemoryGuard } from './tab-memory-guard';
 
 /** Splits a `createPluginUi`-prefixed popupId (`<pluginId>__<userId>`) into
@@ -167,6 +177,13 @@ interface PopupEntry {
   lastStateChangeAt: number;
 }
 
+/** Id reserved synchronously by handleAttachPopup while its async template
+ *  wait is in flight. The reservation is what keeps a second attach or an
+ *  open-window from claiming the same id during the cold-start wait. */
+interface PendingAttach {
+  cancelled: boolean;
+}
+
 // 150ms matches Steam's own dropdown dismiss responsiveness — fast enough that
 // outside-click feels instant, slow enough that the poll itself is invisible
 // in CPU usage. Set against the popup's own document.hasFocus() (NOT the
@@ -185,6 +202,14 @@ function getGateMs(): number {
   if (raw === undefined || raw === '') return 250;
   const env = Number(raw);
   return Number.isFinite(env) && env >= 0 ? env : 250;
+}
+
+/** Positive-integer env override for bounded readiness polls. Tests use it to
+ *  shorten waits without fake timers. */
+function envPositiveInt(name: string, fallback: number): number {
+  if (typeof process === 'undefined') return fallback;
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
 }
 
 /** Returns a teardown function that aborts the scope, destroys outstanding
@@ -264,7 +289,14 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
   // Per-window tracking — shared with makeWindowHandlers so attach-popup's
   // idTaken can also see open windows (single-namespace: one id at a time).
   const windows = new Map<string, WindowTracking>();
-  const winHandlers = makeWindowHandlers({ bc: poster, scope, popups, windows, relaySecret });
+  // Ids reserved by attach-popup requests that are waiting for the cold-start
+  // contextmenu pool. Without this, a second attach (or an open-window) that
+  // arrives during the wait sees no entry in popups/windows and claims the id
+  // too, producing duplicate native popups.
+  const pendingAttaches = new Map<string, PendingAttach>();
+  const winHandlers = makeWindowHandlers({
+    bc: poster, scope, popups, windows, pendingAttaches, relaySecret,
+  });
   // Custom top-nav supernav menu items (store / library / community / …).
   // Injected + kept alive here because the supernav popup DOM is reachable only
   // from the SharedJSContext (via g_PopupManager). Click navigates the main window.
@@ -332,8 +364,17 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
       case 'get-owned-games':
         void handleGetOwnedGames(msg, poster);
         break;
+      case 'get-friends':
+        handleGetFriends(msg, poster);
+        break;
+      case 'get-friend-data':
+        void handleGetFriendData(msg, poster);
+        break;
       case 'get-inventory':
         void handleGetInventory(msg, poster);
+        break;
+      case 'get-account-created':
+        void handleGetAccountCreated(msg, poster);
         break;
       case 'get-account-level':
         void handleGetAccountLevel(msg, poster);
@@ -343,6 +384,9 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
         break;
       case 'get-avatar':
         void handleGetAvatar(msg, poster);
+        break;
+      case 'get-avatar-url':
+        handleGetAvatarUrl(msg, poster);
         break;
       case 'open-window':         winHandlers.handleOpenWindow(msg); break;
       case 'window-show':         winHandlers.handleShow(msg); break;
@@ -384,29 +428,39 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
   // Wire external-window relay: subscribes to MWBM store changes and
   // handles open/setUrl/close/native-title BC messages from main shell.
   // MWBM is available only in SharedJSContext — this is the right place.
-  // On Linux the m_tabbedBrowserStore slot may be null at bootstrap (the
-  // Steam UI constructs it slightly later), so poll until it is ready.
-  const mwbmRoot = (window as any).MainWindowBrowserManager;
-  let externalWindowRelaySetup = false;
-  let mwbmPollHandle: number | null = null;
-  function trySetupExternalWindowRelay(): void {
-    const mwbmStore = mwbmRoot?.m_tabbedBrowserStore;
-    if (externalWindowRelaySetup) return;
-    if (!mwbmStore || typeof mwbmStore.AddWebPageRequest !== 'function') return;
-    externalWindowRelaySetup = true;
-    if (mwbmPollHandle !== null) {
-      scope.clearInterval(mwbmPollHandle);
-      mwbmPollHandle = null;
-    }
-    setupExternalWindowRelay({
-      bcChannel: bc,
-      mwbmStore,
-      bridge: relayBridge,
-      relaySecret,
-    });
+  // On a cold start the store can lag the relay bootstrap, so install the
+  // listener immediately and attach the store when MWBM becomes ready.
+  const initialMwbmStore = (window as any).MainWindowBrowserManager?.m_tabbedBrowserStore;
+  setupExternalWindowRelay({
+    bcChannel: bc,
+    mwbmStore: initialMwbmStore,
+    bridge: relayBridge,
+    relaySecret,
+  });
+  if (!initialMwbmStore) {
+    (function installExternalWindowStoreWhenReady(): void {
+      const POLL_MS = envPositiveInt('SB_EXTERNAL_WINDOW_POLL_MS', 500);
+      const MAX_MS = envPositiveInt('SB_EXTERNAL_WINDOW_POLL_MAX_MS', 15000);
+      let waited = 0;
+      const tryOnce = (): boolean => {
+        const store = (window as any).MainWindowBrowserManager?.m_tabbedBrowserStore;
+        if (!store) return false;
+        setExternalWindowMwbmStore(store);
+        return true;
+      };
+      if (tryOnce()) return;
+      const tick = (): void => {
+        if (tryOnce()) return;
+        waited += POLL_MS;
+        if (waited >= MAX_MS) {
+          console.warn('[booster-relay] MWBM store never appeared; external-window open/setUrl disabled');
+          return;
+        }
+        scope.setTimeout(tick, POLL_MS);
+      };
+      scope.setTimeout(tick, POLL_MS);
+    })();
   }
-  mwbmPollHandle = scope.setInterval(trySetupExternalWindowRelay, 250);
-  trySetupExternalWindowRelay();
 
   // Install the tab-memory guard as soon as MWBM is ready. handleNavigate also
   // installs it (supernav path), but the store-nav catalog button navigates via
@@ -414,13 +468,8 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
   // tab clobber is only prevented if the guard is already in place. Poll until
   // MWBM.GetTabForURL exists (it may lag bootstrap). Bounded; scope-cancelled.
   (function installTabGuardWhenReady(): void {
-    const envN = (k: string, d: number): number => {
-      if (typeof process === 'undefined') return d;
-      const v = Number(process.env[k]);
-      return Number.isFinite(v) && v > 0 ? v : d;
-    };
-    const POLL_MS = envN('SB_TAB_GUARD_POLL_MS', 500);
-    const MAX_MS = envN('SB_TAB_GUARD_POLL_MAX_MS', 15000);
+    const POLL_MS = envPositiveInt('SB_TAB_GUARD_POLL_MS', 500);
+    const MAX_MS = envPositiveInt('SB_TAB_GUARD_POLL_MAX_MS', 15000);
     let waited = 0;
     const tryOnce = (): boolean => {
       const mwbm = (window as unknown as { MainWindowBrowserManager?: { GetTabForURL?: unknown } }).MainWindowBrowserManager;
@@ -477,6 +526,63 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
     }
   }
 
+  /** Idempotent reuse fast-path: if a popup with this id already exists (a
+   *  re-inject in the same Steam JS context), update its content and reply OK
+   *  without spawning a new native window. Called both before deferring the
+   *  attach and again after the async template wait — a popup may appear while
+   *  the attach was waiting.
+   *
+   *  Returns true when the request was fully handled (success or reuse-failure
+   *  error); false when there is no live popup for this id. */
+  function reuseLivePopup(msg: AttachPopupRequest): boolean {
+    // Two liveness checks — Steam's Popup-instance flag (`BIsClosed`) and the
+    // underlying Window's own `closed` property. They can disagree: an
+    // externally-destroyed CEF window (GPU process restart, OOM-recovery)
+    // flips Window.closed to true without going through Steam's Popup.Close
+    // path, so BIsClosed stays false. If we trusted only BIsClosed, we'd
+    // `document.write` into a dead window and silently no-op all subsequent
+    // shows.
+    const existing = popups.get(msg.popupId);
+    if (!existing || existing.popup.BIsClosed?.() || existing.win.closed) return false;
+
+    // Reuse fast-path: update content inline without re-running CEF warmup.
+    let rewriteOk = false;
+    try {
+      existing.win.document.open();
+      existing.win.document.write(msg.html);
+      existing.win.document.close();
+      rewriteOk = true;
+    } catch (e) {
+      nativeWarn('reuse path: document.write threw', { popupId: msg.popupId, error: String(e) });
+    }
+    if (!rewriteOk) {
+      // Reused window's document is unrecoverable — drop the entry so the
+      // next attach builds a fresh popup, and surface the error now instead
+      // of letting the caller's `await` resolve happily and then break on the
+      // next show.
+      if (existing.blurPollHandle !== null) clearInterval(existing.blurPollHandle);
+      destroyPopup(existing.popup, existing.win);
+      popups.delete(msg.popupId);
+      post({
+        kind: 'popup-attach-error',
+        requestId: msg.requestId,
+        popupId: msg.popupId,
+        error: 'reused popup document.write failed',
+      });
+      return true;
+    }
+    existing.width = msg.width;
+    existing.height = msg.height;
+    existing.hideOnBlur = msg.hideOnBlur;
+    existing.lastStateChangeAt = 0; // reset gate stamp — fresh content / re-attach is semantically a new popup
+    post({
+      kind: 'popup-attached',
+      requestId: msg.requestId,
+      popupId: msg.popupId,
+    });
+    return true;
+  }
+
   function handleAttachPopup(msg: AttachPopupRequest): void {
     try {
       // Defense-in-depth validation — relay re-checks the popupId regex
@@ -528,54 +634,26 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
         return;
       }
 
-      // Idempotent reuse: if a popup with this id already exists (re-inject
-      // in same Steam JS context), update its content and reply OK without
-      // spawning a new native window. Two liveness checks — Steam's
-      // Popup-instance flag (`BIsClosed`) and the underlying Window's own
-      // `closed` property. They can disagree: an externally-destroyed CEF
-      // window (GPU process restart, OOM-recovery) flips Window.closed to
-      // true without going through Steam's Popup.Close path, so BIsClosed
-      // stays false. If we trusted only BIsClosed, we'd `document.write`
-      // into a dead window and silently no-op all subsequent shows.
-      const existing = popups.get(msg.popupId);
-      if (existing && !existing.popup.BIsClosed?.() && !existing.win.closed) {
-        // Reuse fast-path: update content inline without re-running CEF warmup.
-        let rewriteOk = false;
-        try {
-          existing.win.document.open();
-          existing.win.document.write(msg.html);
-          existing.win.document.close();
-          rewriteOk = true;
-        } catch (e) {
-          nativeWarn('reuse path: document.write threw', { popupId: msg.popupId, error: String(e) });
-        }
-        if (!rewriteOk) {
-          // Reused window's document is unrecoverable — drop the entry so
-          // the next attach builds a fresh popup, and surface the error
-          // now instead of letting the caller's `await` resolve happily
-          // and then break on the next show.
-          if (existing.blurPollHandle !== null) clearInterval(existing.blurPollHandle);
-          destroyPopup(existing.popup, existing.win);
-          popups.delete(msg.popupId);
-          post({
-            kind: 'popup-attach-error',
-            requestId: msg.requestId,
-            popupId: msg.popupId,
-            error: 'reused popup document.write failed',
-          });
-          return;
-        }
-        existing.width = msg.width;
-        existing.height = msg.height;
-        existing.hideOnBlur = msg.hideOnBlur;
-        existing.lastStateChangeAt = 0; // reset gate stamp — fresh content / re-attach is semantically a new popup
+      // A second attach for the same id must not start a parallel wait: both
+      // would create a native popup once Steam's pool appears. The first
+      // request owns the id until it succeeds, fails, or is cancelled.
+      if (pendingAttaches.has(msg.popupId)) {
         post({
-          kind: 'popup-attached',
+          kind: 'popup-attach-error',
           requestId: msg.requestId,
           popupId: msg.popupId,
+          error: 'attach already in progress for this popup id',
         });
         return;
       }
+
+      // Idempotent reuse: an existing live popup is updated in place.
+      if (reuseLivePopup(msg)) return;
+
+      // Reserve the id before yielding to the async template wait. Both a
+      // second attach (above) and open-window (idTaken) see this reservation.
+      const pending: PendingAttach = { cancelled: false };
+      pendingAttaches.set(msg.popupId, pending);
 
       // Defer to microtask. Two reasons it's still here even though the
       // BrowserView+window.open path is gone:
@@ -586,7 +664,12 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
       //   2) Lets the entire body live behind a single try/catch that
       //      always posts a popup-attach-error on any failure path, so
       //      callers' `await attachPopup` never hangs to the 5s timeout.
-      Promise.resolve().then(() => attachPopupMicrotask(msg));
+      Promise.resolve()
+        .then(() => attachPopupMicrotask(msg, pending))
+        .catch((e) => nativeWarn('attach-popup microtask rejected', {
+          popupId: msg.popupId,
+          error: String(e),
+        }));
     } catch (e) {
       post({
         kind: 'popup-attach-error',
@@ -597,7 +680,10 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
     }
   }
 
-  function attachPopupMicrotask(msg: AttachPopupRequest): void {
+  async function attachPopupMicrotask(
+    msg: AttachPopupRequest,
+    pending: PendingAttach,
+  ): Promise<void> {
     try {
       if (tornDown) {
         nativeWarn('attach-popup raced relay teardown', {
@@ -606,6 +692,47 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
         });
         return;
       }
+
+      // Cold-start race: Steam creates the contextmenu popup pool (our
+      // chromeless template source) a few seconds after the main shell.
+      // Plugins are injected as soon as the shell is ready, so an early
+      // attachPopup would otherwise fail permanently. Poll until the pool
+      // appears; api/ui.ts's attachRequest timeout bounds this at 5 s.
+      // A popup-destroy for this id flips `cancelled`, which stops the wait.
+      const template = await waitForPopupTemplate({
+        timeoutMs: envPositiveInt('SB_POPUP_TEMPLATE_WAIT_MS', POPUP_TEMPLATE_WAIT_MS),
+        isCancelled: () => tornDown || pending.cancelled,
+      });
+      if (tornDown) {
+        nativeWarn('attach-popup raced relay teardown during template wait', {
+          popupId: msg.popupId,
+          popupCount: popups.size,
+        });
+        return;
+      }
+      if (pending.cancelled) {
+        post({
+          kind: 'popup-attach-error',
+          requestId: msg.requestId,
+          popupId: msg.popupId,
+          error: 'attach cancelled by popup-destroy',
+        });
+        return;
+      }
+
+      // The wait yields; revalidate the state that was checked synchronously
+      // before deferral. open-window is blocked by the pending reservation,
+      // but these checks keep the attach-once contract if that changes.
+      if (windows.has(msg.popupId)) {
+        post({
+          kind: 'popup-attach-error',
+          requestId: msg.requestId,
+          popupId: msg.popupId,
+          error: 'id collides with another popup or window',
+        });
+        return;
+      }
+      if (reuseLivePopup(msg)) return;
 
       // flagOpts from the request — individual flag overrides from the
       // requesting plugin. Absent fields default inside buildAttachPopupFlags
@@ -625,6 +752,7 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
           transparentParent: msg.transparentParent,
           overrideRedirect:  msg.overrideRedirect,
         },
+        template: template ?? undefined,
       });
 
       if (!result) {
@@ -675,12 +803,21 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
       nativeWarn('attach-popup microtask threw', {
         popupId: msg.popupId, popupCount: popups.size, error: String(e),
       });
-      post({
-        kind: 'popup-attach-error',
-        requestId: msg.requestId,
-        popupId: msg.popupId,
-        error: 'microtask threw: ' + String(e),
-      });
+      // Teardown owns the no-reply guarantee; do not post into a closed relay.
+      if (!tornDown) {
+        post({
+          kind: 'popup-attach-error',
+          requestId: msg.requestId,
+          popupId: msg.popupId,
+          error: 'microtask threw: ' + String(e),
+        });
+      }
+    } finally {
+      // Only clear our own reservation: a destroy may have replaced it and a
+      // new attach may already own the id by the time this microtask unwinds.
+      if (pendingAttaches.get(msg.popupId) === pending) {
+        pendingAttaches.delete(msg.popupId);
+      }
     }
   }
 
@@ -727,6 +864,14 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
 
   function handlePopupDestroy(msg: PopupDestroyRequest): void {
     if (ownershipConflict(msg.popupId)) { nativeWarn('popup-destroy denied: not owner', { popupId: msg.popupId }); return; }
+    // A destroy that races the async template wait must cancel the pending
+    // attach; otherwise the attach would create a popup after the caller
+    // already asked for it to be gone.
+    const pending = pendingAttaches.get(msg.popupId);
+    if (pending) {
+      pending.cancelled = true;
+      pendingAttaches.delete(msg.popupId);
+    }
     const entry = popups.get(msg.popupId);
     if (!entry) { releaseOwnership(msg.popupId); return; }  // destroy is idempotent — silent no-op is fine
     if (entry.blurPollHandle !== null) clearInterval(entry.blurPollHandle);

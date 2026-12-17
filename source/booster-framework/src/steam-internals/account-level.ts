@@ -1,4 +1,5 @@
-import { resolveModuleByContent, pickExport } from './webpack-modules';
+import { resolveServiceStub } from './service-stub';
+import { getCmTransport } from './cm-transport';
 import { nativeWarn } from '../native-warn';
 
 const PLAYER_ROUTE = 'Player.GetGameBadgeLevels#1';
@@ -19,15 +20,9 @@ export async function fetchAccountLevelWithDeps(
   return undefined;
 }
 
-function getTransport(): unknown | undefined {
-  const cm = (window as any).g_FriendsUIApp?.CMInterface;
-  try { return typeof cm?.GetServiceTransport === 'function' ? cm.GetServiceTransport() : undefined; } catch { return undefined; }
-}
-
 async function cmLevel(): Promise<number | undefined> {
-  const mod = resolveModuleByContent(PLAYER_ROUTE);
-  const stub = pickExport(mod, (v) => !!v && typeof (v as any).GetGameBadgeLevels === 'function') as any;
-  const transport = getTransport();
+  const stub = await resolveServiceStub(PLAYER_ROUTE, 'GetGameBadgeLevels');
+  const transport = getCmTransport();
   if (!stub || !transport) return undefined;
   try {
     const resp = await stub.GetGameBadgeLevels(transport, {});
@@ -37,7 +32,8 @@ async function cmLevel(): Promise<number | undefined> {
   } catch { return undefined; }
 }
 
-async function miniprofileLevel(accountId: number | undefined): Promise<number | undefined> {
+/** Level of any account (also a friend's) via steam-chat.com miniprofile; undefined on failure. */
+export async function miniprofileLevel(accountId: number | undefined): Promise<number | undefined> {
   if (!accountId) return undefined;
   // Steam's internal authenticated axios client (steam-chat.com is CORS-allowed
   // for steamloopback.host, unlike steamcommunity.com).

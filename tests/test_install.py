@@ -45,6 +45,8 @@ class PortableInstallTests(unittest.TestCase):
             "source/steambooster-plugins/packages/booster-checkout/out/booster-checkout.meta.json",
             "source/steambooster-plugins/packages/booster-addfunds/out/booster-addfunds.js",
             "source/steambooster-plugins/packages/booster-addfunds/out/booster-addfunds.meta.json",
+            "source/steambooster-plugins/packages/booster-skins/out/booster-skins.js",
+            "source/steambooster-plugins/packages/booster-skins/out/booster-skins.meta.json",
         ):
             path = root / "payload" / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -61,10 +63,14 @@ class PortableInstallTests(unittest.TestCase):
         if renderer.exists():
             (scripts / "render_install.py").write_bytes(renderer.read_bytes())
 
-    def run_script(self, name: str) -> subprocess.CompletedProcess[str]:
+    def run_script(
+        self,
+        name: str,
+        extra_env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["bash", str(self.dist / name)],
-            env=self.env,
+            env={**self.env, **(extra_env or {})},
             text=True,
             capture_output=True,
             check=False,
@@ -79,7 +85,7 @@ class PortableInstallTests(unittest.TestCase):
         launcher = self.home / ".local" / "bin" / "steambooster-launcher-only"
         self.assertTrue(launcher.stat().st_mode & 0o100)
         launcher_text = launcher.read_text(encoding="utf-8")
-        self.assertIn("booster-rateaccount/out/booster-rateaccount.js", launcher_text)
+        self.assertIn("booster-skins/out/booster-skins.js", launcher_text)
         self.assertIn(str(prefix / "source"), launcher_text)
         self.assertNotIn(str(Path.home()), launcher_text)
 
@@ -102,6 +108,31 @@ class PortableInstallTests(unittest.TestCase):
         ]
         for path in generated:
             self.assertNotIn(str(self.dist), path.read_text(encoding="utf-8"))
+
+    def test_update_preserves_existing_launcher_log(self):
+        self.assertEqual(self.run_script("install.sh").returncode, 0)
+        prefix = self.home / ".local" / "share" / "steambooster-linux"
+        log = prefix / "docs/artifacts/logs/launcher.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("keep previous diagnostics\n", encoding="utf-8")
+        framework = prefix / "source/booster-framework/out/booster-framework.js"
+        framework.write_text("old bundle\n", encoding="utf-8")
+
+        result = self.run_script("install.sh")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(log.read_text(encoding="utf-8"), "keep previous diagnostics\n")
+        self.assertEqual(framework.read_text(encoding="utf-8"), "fixture\n")
+
+    def test_install_can_keep_autostart_disabled(self):
+        result = self.run_script("install.sh", {"SB_DISABLE_AUTOSTART": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        config = self.home / ".config/autostart"
+        for name in ("steambooster-tray.desktop", "steambooster-steam.desktop"):
+            contents = (config / name).read_text(encoding="utf-8")
+            self.assertIn("Hidden=true", contents)
+            self.assertIn("X-GNOME-Autostart-enabled=false", contents)
 
     def test_uninstall_removes_only_owned_files(self):
         self.assertEqual(self.run_script("install.sh").returncode, 0)
