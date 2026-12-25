@@ -20,7 +20,7 @@ class ReleaseBuilderTests(unittest.TestCase):
             "booster-checkout": "1.0.14",
             "booster-addfunds": "1.0.12",
             "booster-skins": "0.1.11",
-            "booster-rateaccount": "1.0.8",
+            "booster-viral": "1.0.0",
         }
         self.required = (
             "booster-framework/out/booster-framework.js",
@@ -109,7 +109,8 @@ class ReleaseBuilderTests(unittest.TestCase):
             )
             self.assertIn("SteamBooster-Linux-x86_64/payload/source/booster-framework/linux-launcher/dist/index.js", names)
             self.assertIn("SteamBooster-Linux-x86_64/payload/source/steambooster-plugins/packages/booster-checkout/out/booster-checkout.js", names)
-            self.assertIn(root + "payload/source/steambooster-plugins/packages/booster-rateaccount/out/booster-rateaccount.js", names)
+            self.assertNotIn(root + "payload/source/steambooster-plugins/packages/booster-rateaccount/out/booster-rateaccount.js", names)
+            self.assertIn(root + "payload/source/steambooster-plugins/packages/booster-viral/out/booster-viral.js", names)
             versions = json.loads(bundle.read(root + "payload/UPSTREAM_VERSIONS.json"))
             self.assertEqual(versions["framework"]["version"], "1.0.7")
             self.assertEqual(versions["framework"]["upstream_main_commit"], "1" * 40)

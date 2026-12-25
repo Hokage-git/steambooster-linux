@@ -11,6 +11,7 @@
 import { ui, _setMethodHealHandler, type CalcResp } from './state.svelte';
 import { getBoosterHeaders } from './headers';
 import { LL } from '../../src/i18n';
+import { sanitizePaymentDiagnostic, type PaymentDiagnostic, type PaymentOutcome } from '../../src/lib/payment-diagnostics';
 
 // Invalidate on scheduling, cancellation and each runCalc call. The async
 // callback compares `myId === calcId` after the await; mismatch means a
@@ -148,7 +149,9 @@ export interface SubmitPayResult {
 // applyPaymentMethods comment in state.svelte.ts for the contract.
 _setMethodHealHandler(scheduleCalc);
 
-export async function submitPay(email?: string): Promise<SubmitPayResult | null> {
+export async function submitPay(
+  email?: string, diagnostic?: (entry: PaymentDiagnostic) => void,
+): Promise<SubmitPayResult | null> {
   // Guard mirrors runCalc — empty balanceAddApi means BC init hasn't
   // arrived yet; we must not POST to "" (which would 404 against the
   // popup's own origin and confuse the pay-flow drain).
@@ -156,14 +159,26 @@ export async function submitPay(email?: string): Promise<SubmitPayResult | null>
   // email: omit when empty/undefined (backend may treat "" as a clear-email
   // request). bridge.ts holds the latest email locally — never in `ui` —
   // and passes it via this parameter.
+  const detectedCurrency = ui.userCurrency;
   const body: AddRequest = {
     paymentId: ui.methodId,
     amount: ui.amount,
     login: ui.userLogin,
     // Match calc currency: user's wallet currency, fallback RUB.
-    currency: ui.userCurrency ?? 'RUB',
+    currency: detectedCurrency ?? 'RUB',
     ...(email ? { email } : {}),
   };
+  function report(outcome: PaymentOutcome, status: number | null, response?: AddResponse | null) {
+    if (!diagnostic) return;
+    try {
+      const entry = sanitizePaymentDiagnostic({
+        method: body.paymentId, detectedCurrency, sentCurrency: body.currency, outcome, status,
+        hasRedirect: Boolean(response?.data?.redirectUrl ?? response?.redirectUrl),
+        hasOrder: Boolean(response?.data?.uid ?? response?.uid),
+      });
+      if (entry) diagnostic(entry);
+    } catch { /* diagnostic failures must not change the payment result */ }
+  }
   ui.paySubmitting = true;
   try {
     const r = await fetch(ui.urls.balanceAddApi, {
@@ -179,6 +194,7 @@ export async function submitPay(email?: string): Promise<SubmitPayResult | null>
     // Error path: non-2xx OR a declared failure. A declared failure wins
     // even if a redirectUrl is inconsistently present — never navigate.
     if (!r.ok || (respBody && respBody.success === false)) {
+      report('rejected', r.status, respBody);
       ui.payError = (respBody && typeof respBody.message === 'string' && respBody.message)
         ? respBody.message
         : LL.checkout.pay_error.generic();
@@ -186,8 +202,10 @@ export async function submitPay(email?: string): Promise<SubmitPayResult | null>
     }
     const redirectUrl = respBody?.data?.redirectUrl ?? respBody?.redirectUrl ?? null;
     const uid = respBody?.data?.uid ?? respBody?.uid ?? null;
+    report(redirectUrl ? 'redirect-received' : respBody ? 'no-redirect' : 'invalid-response', r.status, respBody);
     return { redirectUrl, uid };
   } catch {
+    report('transport-error', null);
     // Transport failure (network/DNS/abort) — no backend message, so a
     // generic fallback ensures the pay click never silently no-ops.
     ui.payError = LL.checkout.pay_error.generic();

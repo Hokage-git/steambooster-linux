@@ -34,7 +34,7 @@ FRAMEWORK_PAYLOAD_FILES = {
     "booster-framework/linux-tray/steambooster_tray/presentation.py": "source/booster-framework/linux-tray/steambooster_tray/presentation.py",
     "booster-framework/linux-tray/steambooster_tray/supervisor.py": "source/booster-framework/linux-tray/steambooster_tray/supervisor.py",
 }
-RUNTIME_PLUGINS = ("booster-checkout", "booster-addfunds", "booster-skins", "booster-rateaccount")
+RUNTIME_PLUGINS = ("booster-checkout", "booster-addfunds", "booster-skins", "booster-viral")
 
 
 def copy_file(source: Path, destination: Path, mode: int | None = None) -> None:

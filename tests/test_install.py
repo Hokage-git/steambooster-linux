@@ -47,6 +47,8 @@ class PortableInstallTests(unittest.TestCase):
             "source/steambooster-plugins/packages/booster-addfunds/out/booster-addfunds.meta.json",
             "source/steambooster-plugins/packages/booster-skins/out/booster-skins.js",
             "source/steambooster-plugins/packages/booster-skins/out/booster-skins.meta.json",
+            "source/steambooster-plugins/packages/booster-viral/out/booster-viral.js",
+            "source/steambooster-plugins/packages/booster-viral/out/booster-viral.meta.json",
         ):
             path = root / "payload" / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,6 +88,8 @@ class PortableInstallTests(unittest.TestCase):
         self.assertTrue(launcher.stat().st_mode & 0o100)
         launcher_text = launcher.read_text(encoding="utf-8")
         self.assertIn("booster-skins/out/booster-skins.js", launcher_text)
+        self.assertIn("booster-viral/out/booster-viral.js", launcher_text)
+        self.assertNotIn("booster-rateaccount/out/booster-rateaccount.js", launcher_text)
         self.assertIn(str(prefix / "source"), launcher_text)
         self.assertNotIn(str(Path.home()), launcher_text)
 

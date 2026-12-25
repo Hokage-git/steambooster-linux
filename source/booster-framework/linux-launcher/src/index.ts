@@ -201,7 +201,7 @@ function buildManifest(args: LauncherArgs, contextKind: string, plugins: Manifes
     userDisabledPlugins: [],
     plugins,
     _sec: {
-      ...(contextKind === 'main' && plugins.some(p => p.id === 'booster-rateaccount')
+      ...(contextKind === 'main' && plugins.some(p => p.id === 'booster-viral' || p.id === 'booster-rateaccount')
         ? { rateAccountData: valuation.getRateAccountData, rateAccountIdentity: valuation.getSteamId }
         : {}),
       frameworkToken: 'linux-framework-token',
@@ -857,7 +857,7 @@ async function main(): Promise<void> {
   //    BrowserViews) so page-router plugins like booster-addfunds can run on
   //    store.steampowered.com. New targets are rescanned every few seconds.
   const webLastSeenUrls = new Map<string, string>();
-  const websiteHost = pluginEntries.some(p => p.id === 'booster-rateaccount')
+  const websiteHost = pluginEntries.some(p => p.id === 'booster-viral' || p.id === 'booster-rateaccount')
     ? new WebsiteHost(master, async method => {
       if (!mainSession) throw new Error('Steam main context is unavailable');
       const result = await evaluate(master, `globalThis[${JSON.stringify(valuation[method])}]()`, mainSession) as {

@@ -23,6 +23,7 @@ import { LL } from '../i18n';
 import { installKeysBridge, type KeysWindowTitles } from './keys-install';
 import { installStoreCurrencyFallback } from './store-currency-fallback';
 import { installExternalTopup } from './topup-external';
+import { sanitizePaymentDiagnostic } from '../lib/payment-diagnostics';
 
 declare const __SB_POPUP_HTML__: string;
 // Inline SVG (15×12 "S6" mark) for the Steam-toolbar header pill. Wide
@@ -411,6 +412,13 @@ export async function installMain(ctx: PluginContext): Promise<() => void> {
   // popup → main: user clicked "Pay" / "?" → navigate / open support modal.
   popup.on('message', async (data: unknown) => {
     const d = data as { kind?: string; url?: unknown } | null;
+    if (d?.kind === 'payment-diagnostic') {
+      const entry = sanitizePaymentDiagnostic((d as { entry?: unknown }).entry);
+      if (entry) console.info('[booster-payment-diagnostic]', JSON.stringify({
+        at: new Date().toISOString(), ...entry,
+      }));
+      return;
+    }
     if (d?.kind === 'navigate') {
       const rawUid = (d as { uid?: unknown }).uid;
       if (typeof rawUid === 'string') void persistOrderUid(rawUid);

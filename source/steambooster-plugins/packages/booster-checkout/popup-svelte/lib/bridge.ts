@@ -358,7 +358,9 @@ export async function payAndNavigate(): Promise<void> {
     ui.pendingPay = true;
     return;
   }
-  const res = await submitPay(email || undefined);
+  const res = await submitPay(email || undefined, entry => bc?.postMessage({
+    kind: 'popup-message', popupId: POPUP_ID, data: { kind: 'payment-diagnostic', entry },
+  }));
   if (!res || !bc) return;
   const { redirectUrl, uid } = res;
   // uid rides to main even without redirectUrl — order is already created

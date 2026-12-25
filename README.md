@@ -35,7 +35,7 @@ Build from the repository root with Bun 1.3.14+, Node.js 22+ and Python 3.11+:
 (cd source/booster-framework && bun install --frozen-lockfile && SB_PRODUCTION=1 bun run build)
 (cd source/booster-framework/linux-launcher && npm ci && npm run build)
 (cd source/steambooster-plugins && bun install --frozen-lockfile)
-for plugin in checkout addfunds skins rateaccount; do
+for plugin in checkout addfunds skins viral; do
   (cd "source/steambooster-plugins/packages/booster-$plugin" && SB_PRODUCTION=1 bun run build)
 done
 python scripts/build_release.py --source-root source --output-dir docs/artifacts/release

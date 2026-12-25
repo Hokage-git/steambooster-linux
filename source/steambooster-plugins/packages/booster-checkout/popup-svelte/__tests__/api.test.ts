@@ -43,6 +43,43 @@ afterEach(() => {
   delete (globalThis as any).window;
 });
 
+test('payment diagnostics report the RUB fallback without retaining order or payer data', async () => {
+  ui.urls.balanceAddApi = 'https://test.local/api/balance/add';
+  ui.userLogin = 'private-login';
+  ui.userCurrency = null;
+  ui.methodId = 'paypalych-sbp';
+  ui.amount = 1234;
+  let posts = 0;
+  globalThis.fetch = (async (_url, init) => {
+    posts++;
+    expect(JSON.parse(String(init?.body)).currency).toBe('RUB');
+    return Response.json({ success: true, uid: 'private-order', redirectUrl: 'https://test.local/private-link' });
+  }) as typeof fetch;
+  const entries: unknown[] = [];
+  const result = await submitPay('private@example.test', entry => entries.push(entry));
+  expect(result?.uid).toBe('private-order');
+  expect(posts).toBe(1);
+  expect(entries).toEqual([{
+    method: 'paypalych-sbp', detectedCurrency: 'unknown', sentCurrency: 'RUB',
+    status: 200, outcome: 'redirect-received', hasRedirect: true, hasOrder: true,
+  }]);
+});
+
+test('payment diagnostics do not retry an uncertain transport failure or copy its text', async () => {
+  ui.urls.balanceAddApi = 'https://test.local/api/balance/add';
+  ui.userCurrency = 'KZT';
+  ui.methodId = 'https://test.local/private-method';
+  let posts = 0;
+  globalThis.fetch = (async () => { posts++; throw new Error('private-error'); }) as typeof fetch;
+  const entries: unknown[] = [];
+  expect(await submitPay(undefined, entry => entries.push(entry))).toBeNull();
+  expect(posts).toBe(1);
+  expect(entries).toEqual([{
+    method: 'other', detectedCurrency: 'KZT', sentCurrency: 'KZT',
+    status: null, outcome: 'transport-error', hasRedirect: false, hasOrder: false,
+  }]);
+});
+
 test('runCalc no-op when amount = 0 (with methodId set — actually exercises the amount-zero branch)', async () => {
   let fetchCalls = 0;
   globalThis.fetch = (async () => { fetchCalls++; return new Response(''); }) as typeof fetch;
