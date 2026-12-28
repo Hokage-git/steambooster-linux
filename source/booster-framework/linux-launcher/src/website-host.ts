@@ -8,6 +8,21 @@ type Context = {
   sessionId: string;
   pending: Set<number>;
 };
+type WebsiteDelegate = 'getSteamId' | 'getRateAccountData' | 'friendsData';
+
+export function resolveWebsiteRequest(location: string, method: unknown, args: unknown):
+  { delegate: WebsiteDelegate; args: unknown[] } {
+  const path = location.replace(/\/$/, '');
+  const isEvent = path === 'https://steambalance.cc/booster/viral';
+  if (!isEvent && path !== 'https://steambalance.cc/c/3f4d') throw new Error('valuation page unavailable');
+  if (method === 'getSteamId' || method === 'getRateAccountData') return { delegate: method, args: [] };
+  if (isEvent && method === 'getFriends') return { delegate: 'friendsData', args: [{ op: 'list' }] };
+  if (isEvent && method === 'getFriendData' && Array.isArray(args) &&
+      args.length === 1 && typeof args[0] === 'string' && /^\d{17}$/.test(args[0])) {
+    return { delegate: 'friendsData', args: [{ op: 'friend', steamId: args[0] }] };
+  }
+  throw new Error('sb_invalid_request: unsupported website request');
+}
 /** A generation owns all frame contexts; replies never cross a navigation. */
 export class WebsiteHost {
   private binding = '__sb_host_' + randomBytes(12).toString('hex');
@@ -18,7 +33,7 @@ export class WebsiteHost {
   private unsubscribe: () => void;
   constructor(
     private session: MasterCDPSession,
-    private invoke: (method: 'getSteamId' | 'getRateAccountData') => Promise<unknown>,
+    private invoke: (delegate: WebsiteDelegate, args: unknown[]) => Promise<unknown>,
   ) {
     this.unsubscribe = session.onEvent((msg) => {
       const sid = msg.sessionId;
@@ -123,14 +138,14 @@ export class WebsiteHost {
       const location = await this.session.send('Runtime.evaluate', {
         expression: 'location.origin + location.pathname', contextId, returnByValue: true,
       }, sid) as { result?: { value?: string } };
-      if (this.contexts.get(key) !== context ||
-          !/^https:\/\/steambalance\.cc\/(?:c\/3f4d|booster\/viral)\/?$/.test(location.result?.value ?? '')) {
+      if (this.contexts.get(key) !== context) {
         throw new Error('valuation page unavailable');
       }
+      const { delegate, args } = resolveWebsiteRequest(location.result?.value ?? '', req.method, req.args);
       response = {
         id: req.id,
         ok: true,
-        result: await this.dispatch(req.method),
+        result: await this.invoke(delegate, args),
       };
     } catch (e) {
       response = {
@@ -143,10 +158,6 @@ export class WebsiteHost {
     if (this.contexts.get(key) !== context || this.session.isClosed) return;
     const expression = `globalThis[${JSON.stringify(this.resolver)}]?.(${JSON.stringify(response)})`;
     await this.session.send('Runtime.evaluate', { expression, contextId }, sid).catch(() => {});
-  }
-  private dispatch(method: unknown) {
-    if (method !== 'getSteamId' && method !== 'getRateAccountData') throw new Error('unsupported valuation method');
-    return this.invoke(method);
   }
   close() {
     this.unsubscribe();

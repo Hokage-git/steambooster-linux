@@ -10,7 +10,8 @@ export function websiteBridgeScript(binding: string, resolver: string): string {
 function installWebsiteBridge(binding: string, resolver: string): void {
   const w = globalThis as unknown as Record<string, any>;
   if (w.location.origin !== 'https://steambalance.cc' || typeof w[binding] !== 'function') return;
-  if (!['/c/3f4d', '/booster/viral'].includes(w.location.pathname.replace(/\/$/, ''))) return;
+  const path = w.location.pathname.replace(/\/$/, '');
+  if (!['/c/3f4d', '/booster/viral'].includes(path)) return;
   if (w.SteamBooster?.__linuxBinding === binding) return;
   w.SteamBooster?.__dispose?.();
   const pending = new Map<
@@ -65,6 +66,10 @@ function installWebsiteBridge(binding: string, resolver: string): void {
     isSteamBooster: true,
     getSteamId: () => call('getSteamId', []),
     getRateAccountData: () => call('getRateAccountData', []),
+    ...(path === '/booster/viral' ? {
+      getFriends: () => call('getFriends', []),
+      getFriendData: (steamId: string) => call('getFriendData', [steamId]),
+    } : {}),
   };
   Object.defineProperties(api, {
     __linuxBinding: { value: binding },

@@ -12,6 +12,7 @@ import { WebsiteHost } from './website-host.js';
 const valuation = {
   getSteamId: '__sb_' + randomBytes(16).toString('hex'),
   getRateAccountData: '__sb_' + randomBytes(16).toString('hex'),
+  friendsData: '__sb_' + randomBytes(16).toString('hex'),
 };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -203,6 +204,9 @@ function buildManifest(args: LauncherArgs, contextKind: string, plugins: Manifes
     _sec: {
       ...(contextKind === 'main' && plugins.some(p => p.id === 'booster-viral' || p.id === 'booster-rateaccount')
         ? { rateAccountData: valuation.getRateAccountData, rateAccountIdentity: valuation.getSteamId }
+        : {}),
+      ...(contextKind === 'main' && plugins.some(p => p.id === 'booster-viral')
+        ? { friendsData: valuation.friendsData }
         : {}),
       frameworkToken: 'linux-framework-token',
       resolverName: '__sb_resolve',
@@ -858,12 +862,15 @@ async function main(): Promise<void> {
   //    store.steampowered.com. New targets are rescanned every few seconds.
   const webLastSeenUrls = new Map<string, string>();
   const websiteHost = pluginEntries.some(p => p.id === 'booster-viral' || p.id === 'booster-rateaccount')
-    ? new WebsiteHost(master, async method => {
+    ? new WebsiteHost(master, async (method, args) => {
       if (!mainSession) throw new Error('Steam main context is unavailable');
-      const result = await evaluate(master, `globalThis[${JSON.stringify(valuation[method])}]()`, mainSession) as {
-        exceptionDetails?: unknown; result?: { value?: unknown };
+      const result = await evaluate(master, `globalThis[${JSON.stringify(valuation[method])}](...${JSON.stringify(args)})`, mainSession) as {
+        exceptionDetails?: { exception?: { description?: string } }; result?: { value?: unknown };
       };
-      if (result.exceptionDetails) throw new Error('Steam valuation data unavailable');
+      if (result.exceptionDetails) {
+        const code = result.exceptionDetails.exception?.description?.match(/^(?:Error: )?(sb_[a-z_]+)\b/)?.[1];
+        throw new Error(code ?? 'Steam event data unavailable');
+      }
       return result.result?.value;
     }) : undefined;
   const scan = () => injectWebTargets(master, args, pluginEntries, args.frameworkPath, webLastSeenUrls, websiteHost);
